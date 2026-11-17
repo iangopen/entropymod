@@ -1,0 +1,163 @@
+package com.entropymod.harness;
+
+import com.entropymod.entropy.EffectDefinition;
+import com.entropymod.entropy.EffectPhase;
+import com.entropymod.entropy.EffectRegistry;
+import com.entropymod.entropy.EntropyManager;
+import com.entropymod.entropy.EffectCategory;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.serialization.JsonOps;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static com.entropymod.harness.Checks.check;
+import static com.entropymod.harness.Checks.section;
+
+/**
+ * Checks for the fixes made on {@code fix/tier3-review}, one section per finding
+ * of the adversarial review of the Tier 3/4 branch ({@code REVIEW-tier3.md}).
+ *
+ * <p>Every section drives the real shipped code. The pick-path section in
+ * particular goes through {@link EntropyManager#openPick} and
+ * {@link EntropyManager#commitChoice} -- the two server-free halves of the tick
+ * loop's {@code triggerPick} and the client's {@code onChoiceMade} -- and NOT
+ * through {@code grantEffect}, because the grant path never consumes a pool
+ * override and so could not see the bug.
+ */
+final class ReviewFixChecks {
+
+	private ReviewFixChecks() {}
+
+	static void run() {
+		HarnessBootstrap.init();
+		metaEffectsStayArmed();
+	}
+
+	// =====================================================================
+	// F1: Debt Collector and All In, through the real pick path.
+	// =====================================================================
+
+	/** A run loaded through the real codec at a given entropy and pick count. */
+	private static EntropyManager runAt(int entropy, int pickCount, List<String> acquired) {
+		JsonObject json = new JsonObject();
+		json.addProperty("entropy", entropy);
+		json.addProperty("pick_count", pickCount);
+		json.addProperty("run_state", "IN_PROGRESS");
+		JsonArray ids = new JsonArray();
+		acquired.forEach(ids::add);
+		json.add("acquired", ids);
+		return EntropyManager.CODEC.parse(JsonOps.INSTANCE, json)
+				.getOrThrow(msg -> new IllegalStateException("decode failed: " + msg));
+	}
+
+	/**
+	 * Re-rolls the real pick until {@code id} is on a card. The manager's own random
+	 * is unseeded, so this is bounded rather than exact; at the levels used the
+	 * effect is one of fewer than 25 eligible cards and 2,000 rolls cannot plausibly
+	 * all miss it.
+	 */
+	private static boolean openUntilOffered(EntropyManager m, String id) {
+		for (int i = 0; i < 2000; i++) {
+			if (m.openPick().stream().anyMatch(d -> d.id().equals(id))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Opens a GOOD pick and answers it with a non-META card, so nothing else is armed. */
+	private static boolean answerPlainGoodPick(EntropyManager m) {
+		for (int i = 0; i < 2000; i++) {
+			List<EffectDefinition> cards = m.openPick();
+			for (EffectDefinition card : cards) {
+				if (card.category() != EffectCategory.META) {
+					return m.commitChoice(card.id()) != null;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static void metaEffectsStayArmed() {
+		section("Review F1: Debt Collector and All In stay armed through the REAL pick path");
+
+		// ---- Debt Collector ----------------------------------------------------
+		EntropyManager debt = runAt(45, 1, List.of());
+		check(debt.currentPhase() == EffectPhase.BAD, "setup: pick #2 at entropy 45 is a BAD pick");
+		check(openUntilOffered(debt, "debt_collector"), "setup: the real roll offers Debt Collector at 45");
+		check(debt.commitChoice("debt_collector") != null, "Debt Collector is taken through commitChoice");
+		check(debt.isExtremeTierPending(),
+				"after the pick that TAKES Debt Collector, it is still armed (extremeTierPending) -- "
+						+ "the pre-fix order consumed its own flag on this same pick");
+
+		check(answerPlainGoodPick(debt), "the next pick is GOOD and is answered");
+		check(debt.isExtremeTierPending(), "...and a GOOD pick does not resolve it");
+
+		check(debt.currentPhase() == EffectPhase.BAD, "the pick after that is BAD");
+		Set<String> extreme = EffectRegistry.extremeTier(EffectPhase.BAD).stream()
+				.map(EffectDefinition::id).collect(Collectors.toSet());
+		List<EffectDefinition> cards = debt.openPick();
+		check(!cards.isEmpty() && cards.stream().allMatch(d -> extreme.contains(d.id())),
+				"the next curse's cards are all drawn from the extreme tier " + extreme + ": "
+						+ cards.stream().map(EffectDefinition::id).toList());
+		String drawn = cards.isEmpty() ? "" : cards.get(0).id();
+		check(debt.commitChoice(drawn) != null && debt.acquired().contains(drawn),
+				"the extreme curse '" + drawn + "' is taken");
+		check(!debt.isExtremeTierPending(), "...and that pick resolves Debt Collector");
+		check(answerPlainGoodPick(debt), "a further GOOD pick is answered");
+		List<EffectDefinition> after = debt.openPick();
+		check(debt.currentPhase() == EffectPhase.BAD && !after.isEmpty()
+						&& after.stream().noneMatch(d -> extreme.contains(d.id())),
+				"...and the curse after that is an ordinary roll at entropy " + debt.getEntropy()
+						+ " again, nothing from the extreme tier: "
+						+ after.stream().map(EffectDefinition::id).toList());
+
+		// ---- All In ------------------------------------------------------------
+		EntropyManager allIn = runAt(30, 1, List.of());
+		check(openUntilOffered(allIn, "all_in"), "setup: the real roll offers All In at 30");
+		check(allIn.commitChoice("all_in") != null, "All In is taken through commitChoice");
+		check(allIn.isDoubleNextCursePending(),
+				"after the pick that TAKES All In, the doubling is still armed");
+		check(allIn.getDoubledEffectId().isEmpty(),
+				"...and All In has NOT doubled itself (pre-fix: doubledEffectId = 'all_in')");
+		check(allIn.getRerollCharges() == 2, "its two reroll charges are banked");
+
+		check(answerPlainGoodPick(allIn), "the next pick is GOOD and is answered");
+		check(allIn.isDoubleNextCursePending(), "...and a GOOD pick does not resolve it");
+
+		List<EffectDefinition> scalable = allIn.openPick();
+		check(!scalable.isEmpty() && scalable.stream()
+						.allMatch(d -> EffectRegistry.SCALABLE_SEVERITY_IDS.contains(d.id())),
+				"the next curse's cards are all from the scalable pool: "
+						+ scalable.stream().map(EffectDefinition::id).toList());
+		String doubled = scalable.isEmpty() ? "" : scalable.get(0).id();
+		check(allIn.commitChoice(doubled) != null, "the scalable curse '" + doubled + "' is taken");
+		check(!allIn.isDoubleNextCursePending() && allIn.getDoubledEffectId().equals(doubled),
+				"...and it is the one doubled for the rest of the run (doubledEffectId = '"
+						+ allIn.getDoubledEffectId() + "')");
+		check(allIn.severityMultiplierFor(doubled) == 2.0,
+				"...at x2.0, read through the same severityMultiplierFor every EffectContext uses");
+
+		// ---- A repeat-fallback re-pick is not an acquisition --------------------
+		// Hold every BAD effect open at the level, so the only way to offer anything
+		// is the repeat fallback -- and then take the meta effect again.
+		List<String> allBadAt45 = EffectRegistry.all().stream()
+				.filter(d -> d.phase() == EffectPhase.BAD && d.eligibleAt(45))
+				.map(EffectDefinition::id).toList();
+		EntropyManager repeat = runAt(45, 1, allBadAt45);
+		check(openUntilOffered(repeat, "all_in"), "setup: a drained pool at 45 re-offers All In");
+		check(repeat.commitChoice("all_in") != null, "All In is re-picked through the repeat fallback");
+		check(repeat.getRerollCharges() == 0 && !repeat.isDoubleNextCursePending(),
+				"a re-pick of an effect already held does NOT run onAcquired again: no charges "
+						+ "banked (" + repeat.getRerollCharges() + "), nothing armed");
+
+		EntropyManager repeatDebt = runAt(45, 1, allBadAt45);
+		check(openUntilOffered(repeatDebt, "debt_collector"), "setup: a drained pool re-offers Debt Collector");
+		check(repeatDebt.commitChoice("debt_collector") != null, "Debt Collector is re-picked");
+		check(!repeatDebt.isExtremeTierPending(),
+				"...and does not re-arm -- the review's 94% Last-Thread-by-61 exposure came from this");
+	}
+}

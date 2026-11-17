@@ -204,6 +204,7 @@ public final class HarnessMain {
 		deathCounter();
 		runEndPayloadRoundTrip();
 		Tier3Checks.run();
+		ReviewFixChecks.run();
 		System.exit(Checks.summary());
 	}
 
