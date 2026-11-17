@@ -49,6 +49,40 @@ public final class SunburnBehavior extends HookEffectBehavior {
 	public static final float IGNITE_SECONDS = 8.0f;
 
 	/**
+	 * No ignition for this long after a player entity is created: 600 ticks, 30 s.
+	 *
+	 * <p><b>Why it exists: 26.1.2 has no spawn invulnerability.</b> javap finds no
+	 * {@code spawnInvulnerableTime} anywhere in {@code ServerPlayer -> Player -> Avatar
+	 * -> LivingEntity}, and {@code ServerPlayer.isInvulnerableTo} adds only
+	 * {@code isChangingDimension()} and {@code !hasClientLoaded()}. A daytime death
+	 * under Sunburn plus Flamboyant (fire is lethal), Last Thread (2 HP) or Tinderbox
+	 * (32 s burns) drops the helmet and respawns the player in the open -- usually the
+	 * world spawn -- where they burn again within a second or two, until dusk.
+	 *
+	 * <p><b>Why {@code tickCount} is the clock.</b> A death respawn and a login both
+	 * construct a new {@code ServerPlayer}, and nothing loads or copies
+	 * {@code Entity.tickCount}: the only writes in the whole server are the two
+	 * {@code ++} in {@code ServerLevel}'s entity tick paths. So it reads 0 on the
+	 * first tick of every respawn and every join, with no run state to persist. An
+	 * ordinary portal moves the same entity and gets no grace, which is right -- it is
+	 * not a death.
+	 *
+	 * <p>30 s is enough to dig two blocks down, and a 2-deep hole cannot see the sky.
+	 * The first exposure is untouched: Sunburn with Flamboyant still kills on the
+	 * first bare-headed step into daylight. The grace only stops it repeating.
+	 */
+	public static final int RESPAWN_GRACE_TICKS = 600;
+
+	/**
+	 * True while a newly created player is still inside {@link #RESPAWN_GRACE_TICKS}.
+	 *
+	 * @param ticksSinceCreated the player's {@code Entity.tickCount}
+	 */
+	public static boolean inRespawnGrace(int ticksSinceCreated) {
+		return ticksSinceCreated < RESPAWN_GRACE_TICKS;
+	}
+
+	/**
 	 * Whether this check should set the player alight.
 	 *
 	 * @param monstersBurn  the level's {@code MONSTERS_BURN} environment attribute at

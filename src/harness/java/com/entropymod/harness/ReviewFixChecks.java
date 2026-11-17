@@ -5,6 +5,8 @@ import com.entropymod.entropy.EffectPhase;
 import com.entropymod.entropy.EffectRegistry;
 import com.entropymod.entropy.EntropyManager;
 import com.entropymod.entropy.EffectCategory;
+import com.entropymod.entropy.behavior.SunburnBehavior;
+import com.entropymod.entropy.status.SunburnService;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
@@ -14,6 +16,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.entropymod.harness.Checks.check;
+import static com.entropymod.harness.Checks.classReferences;
+import static com.entropymod.harness.Checks.constant;
 import static com.entropymod.harness.Checks.section;
 
 /**
@@ -34,6 +38,7 @@ final class ReviewFixChecks {
 	static void run() {
 		HarnessBootstrap.init();
 		metaEffectsStayArmed();
+		sunburnRespawnGrace();
 	}
 
 	// =====================================================================
@@ -159,5 +164,52 @@ final class ReviewFixChecks {
 		check(repeatDebt.commitChoice("debt_collector") != null, "Debt Collector is re-picked");
 		check(!repeatDebt.isExtremeTierPending(),
 				"...and does not re-arm -- the review's 94% Last-Thread-by-61 exposure came from this");
+	}
+
+	// =====================================================================
+	// F2: Sunburn respawn grace.
+	// =====================================================================
+
+	/**
+	 * The first tick on which the service would ignite a player who appears in full,
+	 * dry, bare-headed daylight at tickCount 0 -- the state a daytime death respawn
+	 * puts them in. Steps on the service's own cadence and runs the service's own two
+	 * decisions in the service's order.
+	 */
+	private static int firstIgnitionAfterRespawn() {
+		int cadence = (int) constant(SunburnBehavior.class, "CHECK_INTERVAL_TICKS");
+		for (int tick = 0; tick <= 24_000; tick += cadence) {
+			if (SunburnBehavior.inRespawnGrace(tick)) {
+				continue;
+			}
+			if (SunburnBehavior.shouldIgnite(true, true, false, false, false)) {
+				return tick;
+			}
+		}
+		return -1;
+	}
+
+	private static void sunburnRespawnGrace() {
+		section("Review F2: Sunburn leaves a freshly respawned player alone for 30 seconds");
+
+		check((int) constant(SunburnBehavior.class, "RESPAWN_GRACE_TICKS") == 600,
+				"RESPAWN_GRACE_TICKS is 600 ticks = 30 s, a named constant read by reflection");
+		check(SunburnBehavior.inRespawnGrace(0), "tick 0 of a new player entity is inside the grace");
+		check(SunburnBehavior.inRespawnGrace(599), "...and so is tick 599");
+		check(!SunburnBehavior.inRespawnGrace(600), "...and tick 600 is not: the grace is exactly 30 s");
+
+		int first = firstIgnitionAfterRespawn();
+		check(first == 600,
+				"a player respawned into noon sun, dry and bare-headed, is first set alight at tick "
+						+ first + " (30 s), not on the first check -- the death loop needed tick 0");
+		check(SunburnBehavior.shouldIgnite(true, true, false, false, false),
+				"...and the burn rule itself is unchanged: after the grace the same player burns, "
+						+ "so Sunburn + Flamboyant still kills on the first exposure");
+
+		check(classReferences(SunburnService.class, "inRespawnGrace"),
+				"the service consults inRespawnGrace");
+		check(classReferences(SunburnService.class, "tickCount"),
+				"...with the player's Entity.tickCount, which a respawn and a join both reset to 0 "
+						+ "(a new ServerPlayer; javap: only ServerLevel's tick paths ever write it)");
 	}
 }

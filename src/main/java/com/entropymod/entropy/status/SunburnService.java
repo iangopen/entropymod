@@ -39,6 +39,11 @@ public final class SunburnService {
 			if (!player.isAlive()) {
 				continue;
 			}
+			// Without this a daytime death repeats until dusk: there is no spawn
+			// invulnerability in this version. See SunburnBehavior.RESPAWN_GRACE_TICKS.
+			if (SunburnBehavior.inRespawnGrace(player.tickCount)) {
+				continue;
+			}
 			ServerLevel level = player.level();
 			// Both of vanilla's daylight tests: the environment attribute is what
 			// Mob.isSunBurnTick reads, and isBrightOutside is kept beside it so that a
