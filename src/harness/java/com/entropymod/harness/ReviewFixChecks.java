@@ -5,7 +5,22 @@ import com.entropymod.entropy.EffectPhase;
 import com.entropymod.entropy.EffectRegistry;
 import com.entropymod.entropy.EntropyManager;
 import com.entropymod.entropy.EffectCategory;
+import com.entropymod.entropy.AttributeEffectBehavior;
+import com.entropymod.entropy.EffectBehaviors;
+import com.entropymod.entropy.EffectHooks;
+import com.entropymod.entropy.behavior.EarthquakeBehavior;
+import com.entropymod.entropy.behavior.FragileBehavior;
+import com.entropymod.entropy.behavior.LastThreadBehavior;
+import com.entropymod.entropy.behavior.PaperSkinBehavior;
 import com.entropymod.entropy.behavior.SunburnBehavior;
+import com.entropymod.entropy.quake.EarthquakeService;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import com.entropymod.entropy.status.SunburnService;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -39,6 +54,7 @@ final class ReviewFixChecks {
 		HarnessBootstrap.init();
 		metaEffectsStayArmed();
 		sunburnRespawnGrace();
+		tremorCannotKill();
 	}
 
 	// =====================================================================
@@ -211,5 +227,95 @@ final class ReviewFixChecks {
 		check(classReferences(SunburnService.class, "tickCount"),
 				"...with the player's Entity.tickCount, which a respawn and a join both reset to 0 "
 						+ "(a new ServerPlayer; javap: only ServerLevel's tick paths ever write it)");
+	}
+
+	// =====================================================================
+	// F3: Earthquake + Last Thread.
+	// =====================================================================
+
+	/**
+	 * An attribute's value on a player-based instance carrying these effects' real
+	 * modifiers, exactly as {@code AttributeEffectBehavior} adds them.
+	 */
+	static double playerValueWith(Holder<Attribute> attribute, String... effects) {
+		AttributeInstance instance = new AttributeInstance(attribute, a -> { });
+		instance.setBaseValue(DefaultAttributes.getSupplier(EntityType.PLAYER).getBaseValue(attribute));
+		for (String effect : effects) {
+			AttributeEffectBehavior behavior = (AttributeEffectBehavior) EffectBehaviors.get(effect);
+			for (AttributeEffectBehavior.Change change : behavior.changes()) {
+				if (change.attribute().equals(attribute)) {
+					instance.addOrUpdateTransientModifier(new AttributeModifier(
+							AttributeEffectBehavior.modifierId(effect), change.amount(), change.operation()));
+				}
+			}
+		}
+		return instance.getValue();
+	}
+
+	/**
+	 * Health after one whole tremor: every hit in {@code DAMAGE_TICKS}, each through
+	 * the service's own cap, then multiplied as {@code LivingEntityDamageMixin} does.
+	 * Armour and enchantments are bypassed by the damage type, so nothing else applies.
+	 */
+	private static double healthAfterTremor(float health, float multiplier) {
+		for (int tick : EarthquakeBehavior.DAMAGE_TICKS) {
+			if (!EarthquakeBehavior.isDamageTick(tick)) {
+				continue;
+			}
+			float amount = EarthquakeBehavior.tremorDamage(health, multiplier);
+			if (amount <= 0f) {
+				continue;
+			}
+			health -= amount * multiplier;
+		}
+		return health;
+	}
+
+	private static void tremorCannotKill() {
+		section("Review F3: a tremor cannot kill -- Last Thread + Paper Skin + Fragile survives one");
+
+		float maxHealth = (float) playerValueWith(Attributes.MAX_HEALTH, LastThreadBehavior.ID);
+		check(Math.abs(maxHealth - 2.0f) < 1e-6,
+				"Last Thread leaves 2.0 max health, read off a real player AttributeInstance (" + maxHealth + ")");
+
+		// damageTakenMultiplier needs a live server to find the run, so its product is
+		// rebuilt here from the same shipped constants, read by reflection.
+		float multiplier = (float) (constant(PaperSkinBehavior.class, "MULTIPLIER")
+				* constant(FragileBehavior.class, "MULTIPLIER"));
+		check(Math.abs(multiplier - 2.5f) < 1e-6, "Paper Skin x Fragile = x" + multiplier);
+		check(EarthquakeBehavior.TREMOR_DAMAGE * multiplier >= maxHealth,
+				"the scenario is genuinely lethal uncapped: one hit is "
+						+ (EarthquakeBehavior.TREMOR_DAMAGE * multiplier) + " against " + maxHealth + " HP");
+
+		double after = healthAfterTremor(maxHealth, multiplier);
+		check(after > 0.0,
+				"a FULL-HEALTH player (2.0) holding Last Thread, Paper Skin and Fragile survives one "
+						+ "whole tremor (both hits), ending at " + after + " HP");
+		check(Math.abs(after - EarthquakeBehavior.TREMOR_HEALTH_FLOOR) < 1e-5,
+				"...at exactly the half-heart floor: the first hit still lands, for as much as it can");
+		check(healthAfterTremor(EarthquakeBehavior.TREMOR_HEALTH_FLOOR, multiplier)
+						== EarthquakeBehavior.TREMOR_HEALTH_FLOOR,
+				"...and the next tremor at half a heart takes nothing, rather than finishing them");
+
+		boolean neverKills = true;
+		for (float health = 0.25f; health <= 40f; health += 0.25f) {
+			for (float m = 0.1f; m <= 10f; m += 0.05f) {
+				neverKills &= healthAfterTremor(health, m) > 0.0;
+			}
+		}
+		check(neverKills, "no health from 0.25 to 40 and no damage-taken product from x0.1 to x10 dies to a tremor");
+
+		check(EarthquakeBehavior.tremorDamage(20f, 1f) == EarthquakeBehavior.TREMOR_DAMAGE
+						&& EarthquakeBehavior.tremorDamage(20f, multiplier) == EarthquakeBehavior.TREMOR_DAMAGE
+						&& EarthquakeBehavior.tremorDamage(3.5f, multiplier) == EarthquakeBehavior.TREMOR_DAMAGE,
+				"a tremor that was not going to kill is unchanged: the full 1.0 is passed at 20 HP and "
+						+ "at 3.5 HP under x2.5");
+
+		check(classReferences(EarthquakeService.class, "tremorDamage")
+						&& classReferences(EarthquakeService.class, "damageTakenMultiplier"),
+				"the service passes tremorDamage(health, EffectHooks.damageTakenMultiplier) to hurtServer");
+		check(classReferences(EffectHooks.class, "PaperSkinBehavior")
+						&& classReferences(EffectHooks.class, "FragileBehavior"),
+				"...and damageTakenMultiplier is the hook that holds both factors");
 	}
 }
