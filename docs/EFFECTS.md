@@ -2,8 +2,33 @@
 
 # Effects
 
+## Coverage
+
+114 effects. An effect whose entropy range spans bands counts in every band it overlaps, so the
+bands add up to more than "All". One that starts at exactly 25 counts in 0-25.
+
+| Phase     |   0-25 |  26-50 |  51-75 | 76-100 |    All |
+|-----------|-------:|-------:|-------:|-------:|-------:|
+| GOOD      |     31 |     17 |     21 |     22 |     56 |
+| BAD       |     35 |     21 |     22 |     20 |     58 |
+
+| Category  |   GOOD |    BAD |    All |
+|-----------|-------:|-------:|-------:|
+| MOVEMENT  |     11 |     11 |     22 |
+| SURVIVAL  |      9 |     12 |     21 |
+| TOOL      |      3 |      3 |      6 |
+| COMBAT    |     11 |      7 |     18 |
+| GEAR      |      4 |      5 |      9 |
+| COMPANION |      5 |      0 |      5 |
+| UTILITY   |      8 |      6 |     14 |
+| DEBUFF    |      0 |      9 |      9 |
+| META      |      5 |      5 |     10 |
+
+## Every effect
+
 **Regenerate with `./gradlew effectsDoc`** (Windows: `.\gradlew effectsDoc`). Generated from
-`EffectRegistry` by `EffectsDoc` in `src/harness`. Don't edit the table by hand, except the last column.
+`EffectRegistry` by `EffectsDoc` in `src/harness`. Don't edit this file by hand, except the last
+column: the harness fails if anything else differs from the registry.
 
 **In-game tested** is the playtest checklist, and it is yours to fill in: regenerating keeps what is
 there. `untested` marks the newest batch in the registry's git history. An empty cell means nothing
@@ -11,8 +36,6 @@ has been recorded, not that the effect was tested.
 
 **Introduced in** is the first commit where the effect's id appears in `EffectRegistry.java`, so a
 renamed id points at its rename.
-
-114 effects.
 
 | Id | Name | Phase | Entropy | Category | Counterplay | Description | Introduced in | In-game tested |
 |---|---|---|---|---|---|---|---|---|
