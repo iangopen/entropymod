@@ -60,6 +60,15 @@ tasks.register('harness', JavaExec) {
 	mainClass = 'com.entropymod.harness.HarnessMain'
 }
 
+// Generates docs/EFFECTS.md from EffectRegistry and its git history.
+tasks.register('effectsDoc', JavaExec) {
+	group = 'documentation'
+	description = 'Writes docs/EFFECTS.md from EffectRegistry.'
+	classpath = sourceSets.harness.runtimeClasspath
+	mainClass = 'com.entropymod.harness.EffectsDoc'
+	workingDir = projectDir
+}
+
 processResources {
 	def version = project.version
 	inputs.property "version", version
