@@ -4,7 +4,8 @@ One entry for every effect marked `untested` in [`EFFECTS.md`](EFFECTS.md). Ever
 code (the class named in the entry) and the Minecraft 26.1.2 jar. **None of it has been seen in play.** After checking
 an effect, change its "In-game tested" cell in `EFFECTS.md`; if it did something else, write down what you saw.
 
-Read [Looks wrong on paper](#looks-wrong-on-paper) first. Marked and Venom are the two most likely to surprise you.
+Six findings came out of writing this guide. [Findings](#findings) says which are fixed and which need a decision from Ian.
+Marked and Venom changed on 2026-12-22, so **pull and rebuild before Batches 6 and 8**.
 
 ## Setup
 
@@ -80,7 +81,7 @@ have an edge of their own.
 | Seeing in the dark | `night_eyes`, `shadow_blind` |
 | Fire | `salamander_blood` hides the damage from `sunburn` and `tinderbox`; those two multiply |
 | Health ticking on its own | `second_wind`, `venom` |
-| Poison as a trigger | `venom` sets off `infested` on every tick, and **kills you with `paper_skin`** |
+| Poison as a trigger | `venom` sets off `infested` on every tick; `paper_skin` doubles it |
 | Villages | `village_hero`, `marked` (winning a raid grants the real Hero of the Village) |
 
 ## World 1
@@ -145,7 +146,7 @@ Needs a flat 50-block track, a target golem, obsidian and a diamond pickaxe, an 
 
 - **Set up:** a wall and a mob, with the floor marked in blocks.
 - **Watch:** the farthest block you can break and the farthest mob you can hit, with a sword or empty hand.
-- **Predicted:** blocks 4.5 to 7.5, mobs 3.0 to 6.0. **A spear gains nothing**; see the last section.
+- **Predicted:** blocks 4.5 to 7.5, mobs 3.0 to 6.0. **A spear gains nothing**; see [Findings](#findings).
 
 #### `unshakeable`
 
@@ -163,7 +164,8 @@ Needs a flat 50-block track, a target golem, obsidian and a diamond pickaxe, an 
 - **Set up:** full health, so healing costs no food.
 - **Watch:** `foodExhaustionLevel`, sprint 30 blocks, read it again.
 - **Predicted:** x0, so no change at all. Without it, 30 blocks adds about 3.0. Log: `FIRED PlayerExhaustionMixin#`.
-- **Not covered:** natural healing still costs food (turn the gamerule back on to see it).
+- **Not covered:** natural healing still costs food (turn the gamerule back on to see it). The Hunger effect costs
+  nothing; see [Findings](#findings).
 
 #### `prodigy`
 
@@ -173,7 +175,7 @@ Needs a flat 50-block track, a target golem, obsidian and a diamond pickaxe, an 
 - **Watch:** `/xp add @s 100 points`.
 - **Predicted:** x3. You land on level 14 with 20 points (300 total); without it, level 7 with 9 points. Adding *levels*
   by command skips the hook. Log: `FIRED PlayerExperienceMixin#`.
-- **Edge:** dying is where this gets odd; see the last section.
+- **Edge:** dying is where this gets odd; see [Findings](#findings).
 
 #### `night_eyes`
 
@@ -334,7 +336,7 @@ Same track, golem, obsidian and sword as Batch 1, plus a full set of iron armor.
 
 - **Set up:** the marked floor from Batch 1.
 - **Watch:** farthest block and farthest mob, with a sword or empty hand.
-- **Predicted:** blocks 4.5 to 2.5, mobs 3.0 to 1.5. **A spear keeps its full reach**; see the last section.
+- **Predicted:** blocks 4.5 to 2.5, mobs 3.0 to 1.5. **A spear keeps its full reach**; see [Findings](#findings).
 
 #### `stone_hands`
 
@@ -471,9 +473,11 @@ Near a village but outside it. Do Marked last. Keep a water bucket in hand: you 
 `/entropygrant marked` · `MarkedBehavior` · state: **Status**
 
 - **Set up:** stand outside a village with beds and villagers. Normal difficulty; Peaceful does nothing.
-- **Watch:** walk in and **stay for two minutes**, watching the icon. Then walk out and wait 30 seconds.
-- **Predicted:** Bad Omen turns into Raid Omen at once. **No raid while you stay inside**, because the timer keeps
-  going back to 30 s; the raid starts up to 30 s after you leave. That isn't what the description says; see the last section.
+- **Watch:** walk in and **stay**, watching the Raid Omen timer in the inventory screen for a minute.
+- **Predicted:** Bad Omen turns into Raid Omen at once and counts down from 30 s. At zero the raid starts **while you are
+  still inside**. Bad Omen comes back within 5 s of that. If you stay, it converts again and raises the raid's level.
+- **Changed 2026-12-22:** before the fix the countdown never got below 25 s inside a village. If it jumps back up to 30 s
+  before a raid starts, the fix isn't working.
 - **Edge:** death clears Raid Omen, so a death before the raid cancels that one.
 
 ```
@@ -536,8 +540,12 @@ Grant this one under a roof, wearing any helmet.
 - **Set up:** full health and food, natural regeneration still off.
 - **Watch:** `Health` for 30 seconds. Then turn regeneration back on
   (`/gamerule natural_health_regeneration true`), eat to a full bar, and watch again. Last, drink milk.
-- **Predicted:** 1 HP every 1.25 s down to exactly 1 HP (half a heart), and then it stops. With a full bar and saturation left, you
-  **do** heal for a while, against the description. Milk helps for 5 s at most.
+- **Predicted:** 1 HP every 1.25 s down to exactly 1 HP (half a heart), and then it stops. **Food never heals you**, even
+  with a full bar and saturation, and none is spent trying. Potions and golden apples still heal. Milk helps for 5 s at
+  most. Log on the second part: `FIRED FoodDataNaturalHealingMixin#`.
+- **Then check it can't kill:** heal up and run `/entropygrant paper_skin`. The drain doubles to 2 HP a hit but still
+  stops at 1 HP. Before the fix this killed you.
+- **Changed 2026-12-22:** both halves are fixes, so a death or a climbing health bar means one isn't working.
 - **Edge:** after a death you start at 20 HP and drain again.
 
 ```
@@ -562,27 +570,46 @@ Grant this one under a roof, wearing any helmet.
 /entropygrant last_thread
 ```
 
-## Looks wrong on paper
+## Findings
 
-Found by reading, not fixed, and not seen in play. The first two matter most.
+Six suspicions from writing this guide, settled on 2026-12-22 by running vanilla's own code headlessly
+(`PlaytestFindingChecks` in the harness). All six were confirmed. That is stronger than reading, but it is still not play.
 
-1. **Marked may never start a raid while you're in the village.** Vanilla turns Bad Omen into a 600-tick Raid Omen and
-   starts the raid when that runs out. `StatusEffectService` hands Bad Omen back every 100 ticks, vanilla converts it again,
-   and `MobEffectInstance.update` puts Raid Omen back to 600. It only counts down after you leave. The description says
-   "every village you enter is raided".
-2. **Venom can kill you, though it says "it cannot kill you".** Poison only checks that health is *above 1* and then deals 1.
-   The mod's damage multiplier applies to that hit, so with Paper Skin (x2) it deals 2 and takes you from 2 HP to 0.
-   Fragile (x1.25) can do it too, from anything between 1 and 1.25 HP.
-3. **Venom says "it never lets you heal", but a full food bar does.** `VenomBehavior` says natural healing is 1 HP per 80
-   ticks at best. That's the slow rate. With 20 food and saturation left, `FoodData.tick` heals up to 1 HP every 10 ticks,
-   faster than Poison's 1 per 25, until saturation runs out.
-4. **Prodigy pays you to die.** Death drops 7 points per level (100 at most) and picking them up is tripled. Up to level
-   14 you come back with more than you lost: dying at level 5 (55 points) drops 35, which returns 105. To check: `/xp set`
-   to level 5 and 0 points, die, collect the orbs.
-5. **Long Arm and Short Arms don't touch spears.** Vanilla takes a spear's attack reach from the item instead of the player.
-   So Long Arm's "attacking" doesn't hold for one, and a spear avoids Short Arms' mob limit.
-6. **Bottomless Stomach also stops the Hunger effect; its class comment says it doesn't.** `HungerMobEffect` spends food
-   through the same method the mod sets to zero. Good for the player, wrong comment. To check:
-   `/effect give @s minecraft:hunger 30 5` and watch `foodExhaustionLevel`.
+### Fixed, because the effect's own text says what should happen
 
-Not an effect: `/entropyforcepick` after a finished run always says "entropy reached the cap", even after a win.
+| Finding | Evidence | Now |
+|---|---|---|
+| **Marked:** no raid while you stay in the village | Five simulated minutes inside: 0 raids, Raid Omen never under 501 of 600 ticks | Bad Omen is not renewed while Raid Omen counts down. Raid at tick 602, still inside |
+| **Venom:** can kill you | Reaches 0 HP with Paper Skin and with Fragile | The poison hit is capped so it always leaves some health |
+| **Venom:** a full food bar heals you | 5 HP climbed to 11.8 while poisoned | Natural healing is off while Venom is held |
+
+`/entropyforcepick` after a finished run now reports the real result instead of always blaming the cap.
+
+### For Ian to decide
+
+The code does what it does on purpose or by accident, and the effect's text doesn't settle which. Nothing was changed.
+
+**Prodigy: dying pays.** Your own dropped orbs are tripled like any others. Dying at level 5 (55 points) drops 35, which
+returns 105. It pays up to level 14.
+- **A. Leave it.** "Every source" is what the card says, and a death costs time. Farming deaths stays possible.
+- **B. Count your own death orbs once.** Closes the loop. Needs a way to mark those orbs, so it is the most code.
+- **C. Leave it and say so on the card.** Turns the quirk into a feature.
+
+**Long Arm and Short Arms: spears ignore both.** Every spear carries its own reach of 2 to 4.5 blocks, and vanilla uses that
+instead of the player's. With Long Arm a sword reaches 6 and a spear still 4.5. With Short Arms a sword reaches 1.5 and
+a spear still 4.5, so carrying a spear cancels the combat half of the curse.
+- **A. Leave both.** A spear is a real answer to Short Arms, and a poor match for Long Arm. Say so on the cards.
+- **B. Apply both to spears** (+3 and -1.5: up to 7.5, or down to 3). Consistent, but needs new hooks on client and server.
+- **C. Apply only Short Arms.** Closes the escape and leaves Long Arm's blessing weaker with spears.
+
+**Bottomless Stomach: also stops the Hunger effect.** 30 s of Hunger VI takes food from 20 to 16 normally, and to 20 (no loss)
+with it. The class comment claimed Hunger still drained, but the card lists only sprinting, jumping, mining and fighting.
+- **A. Leave it.** Slightly stronger than the card. The comment is now corrected to match.
+- **B. Let Hunger drain.** Matches the old comment, and keeps rotten flesh and husks a threat. Needs a new hook.
+
+**Marked: staying in a raided village makes the raid worse.** This follows from the fix, and is vanilla's rule for an omen
+carried into a running raid. Five simulated minutes inside took the raid from level 1 to 5, the maximum. From reading: any
+level above 1 adds a bonus wave, and a village you stay in after winning can be raided again.
+- **A. Leave it.** Vanilla's own behavior for "Permanent Bad Omen". Leaving after the win ends it.
+- **B. Hold Bad Omen back while a raid is running where you stand.** Every raid stays level 1. One more condition in `MarkedBehavior`.
+- **C. Raid each village once.** The gentlest, but the mod would have to remember villages.
