@@ -497,6 +497,34 @@ public class EntropyManager extends SavedData {
 			return PickTrigger.RUN_ENDED_NOW;
 		}
 
+		List<EffectDefinition> choices = openPick();
+		if (choices.isEmpty()) {
+			return PickTrigger.NO_ELIGIBLE_EFFECTS;
+		}
+
+		// rerollState() is read AFTER waitingOnChoice is set and after requestReroll
+		// has already spent the reroll -- see that method for why the ordering there
+		// matters to what this sends.
+		OpenChoicePayload payload = OpenChoicePayload.fromChoices(
+				currentPhase(), entropy, entropyCap, rerollState(), rerollCharges, choices);
+		for (ServerPlayer player : PlayerLookup.all(server)) {
+			ServerPlayNetworking.send(player, payload);
+		}
+		return PickTrigger.OPENED;
+	}
+
+	/**
+	 * The server-free half of {@link #triggerPick}: rolls this pick's cards and marks
+	 * them pending. Returns the cards, or an empty list (and changes nothing) when no
+	 * effect is eligible.
+	 *
+	 * <p>Public so the headless harness drives the real roll and the real pending
+	 * state rather than a copy -- {@link #triggerPick}'s only other job is sending
+	 * the packet. <b>It applies none of the gates</b> (run state, cap, an already
+	 * pending pick); those stay in {@link #tick}, {@link #forcePick} and
+	 * {@link #triggerPick}, and game code must go through them.
+	 */
+	public List<EffectDefinition> openPick() {
 		EffectPhase phase = currentPhase();
 		Set<EffectCategory> occupied = acquired.occupiedCategories();
 		EffectRegistry.PoolOverride override = poolOverrideFor(phase);
@@ -525,7 +553,7 @@ public class EntropyManager extends SavedData {
 		if (choices.isEmpty()) {
 			EntropyMod.LOGGER.warn("No eligible {} effects at entropy {} -- add more to EffectRegistry!",
 					phase, entropy);
-			return PickTrigger.NO_ELIGIBLE_EFFECTS;
+			return List.of();
 		}
 
 		waitingOnChoice = true;
@@ -535,16 +563,7 @@ public class EntropyManager extends SavedData {
 		}
 		EntropyMod.LOGGER.info("Pick #{}: phase={} entropy={} occupied={} choices={}",
 				pickCount + 1, phase, entropy, occupied, choices);
-
-		// rerollState() is read AFTER waitingOnChoice is set and after requestReroll
-		// has already spent the reroll -- see that method for why the ordering there
-		// matters to what this sends.
-		OpenChoicePayload payload = OpenChoicePayload.fromChoices(
-				phase, entropy, entropyCap, rerollState(), rerollCharges, choices);
-		for (ServerPlayer player : PlayerLookup.all(server)) {
-			ServerPlayNetworking.send(player, payload);
-		}
-		return PickTrigger.OPENED;
+		return choices;
 	}
 
 	/**
@@ -1206,75 +1225,10 @@ public class EntropyManager extends SavedData {
 	 * through this method that touches them more than once.
 	 */
 	public void onChoiceMade(MinecraftServer server, String chosenEffectId) {
-		if (!waitingOnChoice) {
-			return; // ignore stray/duplicate submissions
-		}
-		// A run can end while a pick is open -- the dragon dies mid-choice. endRun
-		// clears waitingOnChoice precisely so this cannot happen, but the check is
-		// kept because the submission comes from a client and must never be able to
-		// add entropy to a finished run.
-		if (runState != RunState.IN_PROGRESS) {
-			EntropyMod.LOGGER.warn("Pick '{}' submitted while the run is {} -- ignored.",
-				chosenEffectId, runState);
+		List<EffectDefinition> granted = commitChoice(chosenEffectId);
+		if (granted == null) {
 			return;
 		}
-		EffectDefinition chosen = EffectRegistry.byId(chosenEffectId);
-		if (chosen == null) {
-			EntropyMod.LOGGER.warn("Unknown effect id submitted: {}", chosenEffectId);
-			return;
-		}
-		// The real screen can only ever send one of the three cards, so this guards
-		// against a hand-rolled client rather than against the game. It is possible
-		// at all only because the pending offer is now remembered -- before Twin
-		// Fate, the server kept nothing about what it had offered.
-		if (!pendingChoiceIds.isEmpty() && !pendingChoiceIds.contains(chosen.id())) {
-			EntropyMod.LOGGER.warn("'{}' was submitted but was not offered (cards were {}) -- ignored.",
-					chosen.id(), pendingChoiceIds);
-			return;
-		}
-
-		// Captured BEFORE anything moves: entropyAtPick is the number the player was
-		// looking at when they chose, pickNumber is 1-based, and every row this pick
-		// writes shares both.
-		int pickNumber = pickCount + 1;
-		EffectPhase phase = currentPhase();
-		int entropyAtPick = entropy;
-
-		List<String> grantedIds = EffectBehaviors.get(chosen.id())
-				.expandGrant(List.copyOf(pendingChoiceIds), chosen.id());
-
-		List<EffectDefinition> granted = new ArrayList<>();
-		for (String id : grantedIds) {
-			EffectDefinition definition = EffectRegistry.byId(id);
-			if (definition == null) {
-				EntropyMod.LOGGER.warn("expandGrant returned unknown id '{}' -- skipped.", id);
-				continue;
-			}
-			boolean isNew = acquired.add(definition.id());
-			if (!isNew) {
-				EntropyMod.LOGGER.warn("'{}' was picked again -- only reachable via the repeat fallback.",
-						definition.id());
-				// A repeat of the CHOSEN effect is the repeat fallback doing its job and
-				// still records and re-applies, exactly as before. A repeat among the
-				// EXTRA grants is a no-op: re-applying something already held would
-				// exercise -- and could therefore hide -- the idempotency guarantee the
-				// whole respawn design rests on, which is the same reason /entropygrant
-				// rejects a re-grant rather than silently re-applying.
-				if (!definition.id().equals(chosen.id())) {
-					continue;
-				}
-			}
-			history.add(new PickRecord(pickNumber, phase, definition.id(),
-					definition.displayName(), definition.description(), entropyAtPick));
-			granted.add(definition);
-		}
-
-		// Loop-level bookkeeping, before the effects land, so a meta effect acquired
-		// by this pick is armed for the NEXT one rather than for its own.
-		for (EffectDefinition definition : granted) {
-			EffectBehaviors.get(definition.id()).onAcquired(this);
-		}
-		consumePoolOverrides(phase, chosen);
 
 		for (EffectDefinition definition : granted) {
 			applyToAll(server, definition, EffectContext.Reason.PICKED);
@@ -1293,6 +1247,104 @@ public class EntropyManager extends SavedData {
 							+ " -- " + definition.description()),
 					false);
 		}
+	}
+
+	/**
+	 * The server-free half of {@link #onChoiceMade}: every change a pick makes to the
+	 * RUN -- acquisition, history, the meta overrides, entropy and the pick count.
+	 * Returns the effects the pick granted, for the caller to apply and announce, or
+	 * {@code null} if the submission was rejected and nothing changed.
+	 *
+	 * <p>Public so the headless harness drives the real pick path. It is the path
+	 * {@code /entropygrant} does NOT take, which is why Debt Collector and All In
+	 * disarming themselves on their own pick was invisible to every grant-based test.
+	 *
+	 * <p>The counters move here, before the caller applies the effects. No
+	 * {@code apply} reads entropy, the pick count or the history, so that order is
+	 * not observable from a behavior.
+	 */
+	public List<EffectDefinition> commitChoice(String chosenEffectId) {
+		if (!waitingOnChoice) {
+			return null; // ignore stray/duplicate submissions
+		}
+		// A run can end while a pick is open -- the dragon dies mid-choice. endRun
+		// clears waitingOnChoice precisely so this cannot happen, but the check is
+		// kept because the submission comes from a client and must never be able to
+		// add entropy to a finished run.
+		if (runState != RunState.IN_PROGRESS) {
+			EntropyMod.LOGGER.warn("Pick '{}' submitted while the run is {} -- ignored.",
+				chosenEffectId, runState);
+			return null;
+		}
+		EffectDefinition chosen = EffectRegistry.byId(chosenEffectId);
+		if (chosen == null) {
+			EntropyMod.LOGGER.warn("Unknown effect id submitted: {}", chosenEffectId);
+			return null;
+		}
+		// The real screen can only ever send one of the three cards, so this guards
+		// against a hand-rolled client rather than against the game. It is possible
+		// at all only because the pending offer is now remembered -- before Twin
+		// Fate, the server kept nothing about what it had offered.
+		if (!pendingChoiceIds.isEmpty() && !pendingChoiceIds.contains(chosen.id())) {
+			EntropyMod.LOGGER.warn("'{}' was submitted but was not offered (cards were {}) -- ignored.",
+					chosen.id(), pendingChoiceIds);
+			return null;
+		}
+
+		// Captured BEFORE anything moves: entropyAtPick is the number the player was
+		// looking at when they chose, pickNumber is 1-based, and every row this pick
+		// writes shares both.
+		int pickNumber = pickCount + 1;
+		EffectPhase phase = currentPhase();
+		int entropyAtPick = entropy;
+
+		List<String> grantedIds = EffectBehaviors.get(chosen.id())
+				.expandGrant(List.copyOf(pendingChoiceIds), chosen.id());
+
+		List<EffectDefinition> granted = new ArrayList<>();
+		// Only the effects this pick ADDED to the run. onAcquired runs exactly once
+		// per effect per run, and a repeat-fallback re-pick is not an acquisition:
+		// letting it through would re-arm Debt Collector every time the BAD pool at
+		// 51-60 is exhausted, and bank two more All In charges each time.
+		List<EffectDefinition> newlyAcquired = new ArrayList<>();
+		for (String id : grantedIds) {
+			EffectDefinition definition = EffectRegistry.byId(id);
+			if (definition == null) {
+				EntropyMod.LOGGER.warn("expandGrant returned unknown id '{}' -- skipped.", id);
+				continue;
+			}
+			boolean isNew = acquired.add(definition.id());
+			if (isNew) {
+				newlyAcquired.add(definition);
+			} else {
+				EntropyMod.LOGGER.warn("'{}' was picked again -- only reachable via the repeat fallback.",
+						definition.id());
+				// A repeat of the CHOSEN effect is the repeat fallback doing its job and
+				// still records and re-applies, exactly as before. A repeat among the
+				// EXTRA grants is a no-op: re-applying something already held would
+				// exercise -- and could therefore hide -- the idempotency guarantee the
+				// whole respawn design rests on, which is the same reason /entropygrant
+				// rejects a re-grant rather than silently re-applying.
+				if (!definition.id().equals(chosen.id())) {
+					continue;
+				}
+			}
+			history.add(new PickRecord(pickNumber, phase, definition.id(),
+					definition.displayName(), definition.description(), entropyAtPick));
+			granted.add(definition);
+		}
+
+		// Order is load-bearing. FIRST clear whatever override THIS pick was drawn
+		// under, THEN arm the effects it acquired -- so a meta effect taken now is
+		// armed for the NEXT bad pick. The other order (which shipped from the Tier 2
+		// meta batch until fix/tier3-review) let Debt Collector and All In arm and
+		// then immediately consume their own flags on the pick that took them: both
+		// were silent no-ops in a real run while working perfectly via /entropygrant,
+		// which never consumes. The harness drives this through commitChoice.
+		consumePoolOverrides(phase, chosen);
+		for (EffectDefinition definition : newlyAcquired) {
+			EffectBehaviors.get(definition.id()).onAcquired(this);
+		}
 
 		entropy += entropyGainForThisPick();
 		pickCount++;
@@ -1302,6 +1354,7 @@ public class EntropyManager extends SavedData {
 
 		EntropyMod.LOGGER.info("Pick #{} granted {} effect(s); entropy {} -> {}. Acquired {}: {}",
 				pickNumber, granted.size(), entropyAtPick, entropy, acquired.size(), acquired);
+		return granted;
 	}
 
 	/**

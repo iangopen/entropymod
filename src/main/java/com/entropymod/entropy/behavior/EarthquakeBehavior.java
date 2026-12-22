@@ -353,6 +353,46 @@ public final class EarthquakeBehavior extends HookEffectBehavior {
 	public static final float TREMOR_DAMAGE = 1.0f;
 
 	/**
+	 * The least health a tremor can leave the player with: half a heart. The same rule
+	 * Poison already follows ({@code PoisonMobEffect} stops at {@code getHealth() > 1.0f}).
+	 */
+	public static final float TREMOR_HEALTH_FLOOR = 1.0f;
+
+	/**
+	 * What to pass to {@code hurtServer} for one tremor hit so that it can never kill.
+	 *
+	 * <p><b>Why a tremor needed this.</b> It is unblockable -- armour and enchantments
+	 * are bypassed -- and {@code counterplay = false}, but the damage-taken hook
+	 * ({@code LivingEntityDamageMixin}, at {@code LivingEntity.hurtServer} HEAD) still
+	 * multiplies it. Under Last Thread (2.0 max health) with Paper Skin (x2) and
+	 * Fragile (x1.25) one hit is 2.5, so every tremor killed a full-health player, and
+	 * respawn re-applied both effects for the next tremor: a death loop with no answer.
+	 *
+	 * <p>Chosen over making Debt Collector's extreme tier depend on the current
+	 * entropy, because this changes nothing at all about a tremor that was not going
+	 * to kill -- the hit, the paralysis, the blindness and the cues are identical --
+	 * and it also covers Last Thread arriving naturally at 81+, which the Debt
+	 * Collector change would not.
+	 *
+	 * <p>{@code multiplier} is {@code EffectHooks.damageTakenMultiplier} -- the only
+	 * thing between this argument and the damage taken. The tremor damage type's
+	 * {@code scaling} is {@code never}, so difficulty does not scale it, and
+	 * Flamboyant's hook touches fire only. Resistance and absorption can only lower it
+	 * further. The result is the amount that, once multiplied, leaves exactly
+	 * {@link #TREMOR_HEALTH_FLOOR}; 0 means "skip this hit".
+	 *
+	 * @param health     current health, before the hit
+	 * @param multiplier the damage-taken product, always positive
+	 */
+	public static float tremorDamage(float health, float multiplier) {
+		if (!(multiplier > 0f)) {
+			return 0f;
+		}
+		float room = Math.max(0f, health - TREMOR_HEALTH_FLOOR);
+		return Math.min(TREMOR_DAMAGE, room / multiplier);
+	}
+
+	/**
 	 * When inside the tremor the two hits land: <b>the first tick and the last</b>.
 	 *
 	 * <p>Chosen over "evenly spaced" because it makes the tremor's shape legible: the

@@ -2,6 +2,7 @@ package com.entropymod.entropy.quake;
 
 import com.entropymod.EntropyMod;
 import com.entropymod.entropy.AcquiredEffects;
+import com.entropymod.entropy.EffectHooks;
 import com.entropymod.entropy.EntropyDamageTypes;
 import com.entropymod.entropy.EntropyManager;
 import com.entropymod.entropy.behavior.EarthquakeBehavior;
@@ -180,8 +181,16 @@ public final class EarthquakeService {
 		if (!EarthquakeBehavior.isDamageTick(elapsed)) {
 			return;
 		}
-		player.hurtServer(player.level(), EntropyDamageTypes.tremor(player.level()),
-				EarthquakeBehavior.TREMOR_DAMAGE);
+		// Capped so the hit cannot kill: see EarthquakeBehavior.tremorDamage. The
+		// multiplier is the one LivingEntityDamageMixin will apply to this argument.
+		float amount = EarthquakeBehavior.tremorDamage(player.getHealth(),
+				EffectHooks.damageTakenMultiplier(player));
+		if (amount <= 0f) {
+			EntropyMod.LOGGER.debug("Earthquake: tremor hit on {} skipped -- already at {} HP",
+					player.getName().getString(), player.getHealth());
+			return;
+		}
+		player.hurtServer(player.level(), EntropyDamageTypes.tremor(player.level()), amount);
 		// Logged because this effect's two hits are half a heart each and land four
 		// seconds apart: "the second hit did not land" and "the second hit landed and I
 		// did not notice" are indistinguishable from the player's seat, which is
