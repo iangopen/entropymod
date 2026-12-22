@@ -907,8 +907,8 @@ final class Tier3Checks {
 		List<String> common = configEntries(resource("/entropymod.mixins.json"), "mixins");
 		List<String> client = configEntries(
 				readFile("src/client/resources/entropymod.client.mixins.json"), "client");
-		check(common.size() == 38 && client.size() == 9,
-				"the two configs list 38 common and 9 client mixins: " + common.size() + "/" + client.size());
+		check(common.size() == 39 && client.size() == 9,
+				"the two configs list 39 common and 9 client mixins: " + common.size() + "/" + client.size());
 
 		// Every config entry has a probe -- with exactly one stated exception.
 		for (String entry : common) {
@@ -928,8 +928,8 @@ final class Tier3Checks {
 			check(config.contains(probe.mixinClass()),
 					probe.name() + ": names a mixin that is really in the " + probe.side() + " config");
 		}
-		check(MixinProbe.values().length == 49,
-				"49 probe points: 46 mixin classes, three of which carry two handlers");
+		check(MixinProbe.values().length == 50,
+				"50 probe points: 47 mixin classes, three of which carry two handlers");
 
 		// COMMON: decoded from bytecode. The probe must be the handler's FIRST
 		// instructions -- getstatic MixinProbe.X, invokevirtual hit -- so it reports
@@ -977,7 +977,7 @@ final class Tier3Checks {
 		check(MixinProbe.list(MixinProbe.Side.COMMON, true).equals(List.of(sample)),
 				"the fired list is exactly the handlers that ran");
 		check(MixinProbe.list(MixinProbe.Side.COMMON, false).size()
-						+ MixinProbe.list(MixinProbe.Side.CLIENT, false).size() == 48,
+						+ MixinProbe.list(MixinProbe.Side.CLIENT, false).size() == 49,
 				"...and the pending list is everything else, which is the play-test to-do");
 		MixinProbe.resetForTest();
 

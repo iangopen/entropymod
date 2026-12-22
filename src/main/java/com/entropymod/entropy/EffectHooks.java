@@ -38,6 +38,7 @@ import com.entropymod.entropy.behavior.PhoenixChamberedHeartBehavior;
 import com.entropymod.entropy.behavior.SlipperyGripBehavior;
 import com.entropymod.entropy.behavior.SlowLearnerBehavior;
 import com.entropymod.entropy.behavior.VampireRulesBehavior;
+import com.entropymod.entropy.behavior.VenomBehavior;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -60,6 +61,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -140,6 +143,32 @@ public final class EffectHooks {
 			multiplier *= JuggernautBehavior.MULTIPLIER;
 		}
 		return multiplier;
+	}
+
+	/**
+	 * Keeps Venom's promise that it cannot kill, whatever damage multiplier is held.
+	 * Read by the LivingEntity.hurtServer mixin, after {@link #damageTakenMultiplier}.
+	 *
+	 * <p>Vanilla's poison is safe only because it deals 1.0 and checks for health above
+	 * 1.0 first; Paper Skin turns that same hit into 2.0. Vanilla poison has no damage
+	 * type of its own, so the hit is recognised as unattributed magic of exactly that
+	 * size, which leaves Instant Damage and every attacker's magic uncapped.
+	 */
+	public static float survivableVenom(Player player, DamageSource source, float amount, float scaled) {
+		if (amount != VenomBehavior.POISON_DAMAGE || source == null || !source.is(DamageTypes.MAGIC)
+				|| !player.hasEffect(MobEffects.POISON)) {
+			return scaled;
+		}
+		AcquiredEffects acquired = acquired(player);
+		return acquired != null && acquired.contains(VenomBehavior.ID)
+				? VenomBehavior.survivable(amount, scaled, player.getHealth())
+				: scaled;
+	}
+
+	/** True if food must not heal this player (Venom). Read by the FoodData.tick mixin. */
+	public static boolean blocksNaturalHealing(Player player) {
+		AcquiredEffects acquired = acquired(player);
+		return acquired != null && acquired.contains(VenomBehavior.ID);
 	}
 
 	/** Scales experience gained. Read by the Player.giveExperiencePoints mixin. */

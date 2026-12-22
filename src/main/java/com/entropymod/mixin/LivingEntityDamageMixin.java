@@ -1,6 +1,8 @@
 package com.entropymod.mixin;
 
 import com.entropymod.entropy.EffectHooks;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,11 +32,12 @@ import com.entropymod.entropy.probe.MixinProbe;
 public abstract class LivingEntityDamageMixin {
 
 	@ModifyVariable(method = "hurtServer", at = @At("HEAD"), argsOnly = true)
-	private float entropymod$scaleIncomingDamage(float amount) {
+	private float entropymod$scaleIncomingDamage(float amount, ServerLevel level, DamageSource source) {
 		MixinProbe.LIVING_ENTITY_DAMAGE.hit();
 		if (!((Object) this instanceof Player player)) {
 			return amount;
 		}
-		return amount * EffectHooks.damageTakenMultiplier(player);
+		return EffectHooks.survivableVenom(player, source, amount,
+				amount * EffectHooks.damageTakenMultiplier(player));
 	}
 }
