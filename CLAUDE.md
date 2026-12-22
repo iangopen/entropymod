@@ -58,6 +58,7 @@ still checked at 40-60 by name.
   "In-game tested", is edited by hand, and regenerating keeps it. The coverage tables at its top show the
   gaps by phase, entropy band and category. **The harness fails if the file is stale**, so commit the regenerated
   file with the effect. That check reads git history, so it needs a full clone.
+- **`docs/PLAYTEST.md`** has a concrete in-game check for each untested effect, and the suspected bugs found while writing it.
 - **CI** (`.github/workflows/ci.yml`) runs `build` and `harness` on every push and pull request. **It does not
   replace in-game testing**: it never launches Minecraft, so green says nothing about mixins firing or effects
   working in play.
