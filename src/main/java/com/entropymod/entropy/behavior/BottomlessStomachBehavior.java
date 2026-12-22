@@ -8,10 +8,10 @@ import com.entropymod.entropy.HookEffectBehavior;
  * <p>Iron Stomach's hook taken to its end: Player.causeFoodExhaustion is multiplied by zero.
  * Stated precisely because it is narrower than "never hungry": natural regeneration spends
  * food through FoodData.addExhaustion directly, which that mixin does not see (the reason
- * PlayerExhaustionMixin targets Player in the first place), so healing still costs food and
- * the Hunger effect still drains. Multiplicative with the other two exhaustion effects, and
- * zero times anything is zero -- this overrides Starving and Growling Stomach when held
- * together.
+ * PlayerExhaustionMixin targets Player in the first place), so healing still costs food.
+ * The Hunger effect does go through causeFoodExhaustion, so it costs nothing either.
+ * Multiplicative with the other two exhaustion effects, and zero times anything is zero --
+ * this overrides Starving and Growling Stomach when held together.
  */
 public final class BottomlessStomachBehavior extends HookEffectBehavior {
 
