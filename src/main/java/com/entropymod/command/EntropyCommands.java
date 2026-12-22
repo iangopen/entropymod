@@ -210,7 +210,7 @@ public final class EntropyCommands {
 						}
 						case RUN_ALREADY_OVER -> {
 							source.sendFailure(Component.literal(
-									"[Entropy] The run is already over (entropy reached the cap)."));
+									runOverMessage(manager.getOutcome())));
 							return 0;
 						}
 						case RUN_ENDED_NOW -> {
@@ -323,6 +323,12 @@ public final class EntropyCommands {
 							"[Entropy] Run ended: " + outcome + "."), true);
 					return 1;
 				}));
+	}
+
+	/** How the run really ended. The outcome can be null: see {@link RunOutcome#parse}. */
+	public static String runOverMessage(RunOutcome outcome) {
+		return "[Entropy] The run is already over"
+				+ (outcome == null ? "." : " -- " + outcome.headline() + ": " + outcome.description());
 	}
 
 	private EntropyCommands() {}

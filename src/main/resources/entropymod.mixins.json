@@ -13,6 +13,7 @@
 		"ItemStackDurabilityMixin",
 		"LlamaStrengthAccessor",
 		"EntityStepSoundMixin",
+		"FoodDataNaturalHealingMixin",
 		"FoodDataOwnerMixin",
 		"FoodDataRestoreMixin",
 		"LivingEntityDamageDealtMixin",

@@ -1,6 +1,7 @@
 package com.entropymod.entropy.behavior;
 
 import com.entropymod.entropy.StatusEffectBehavior;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffects;
 
 /**
@@ -19,5 +20,17 @@ public final class MarkedBehavior extends StatusEffectBehavior {
 
 	public MarkedBehavior() {
 		super(MobEffects.BAD_OMEN, AMPLIFIER);
+	}
+
+	/**
+	 * Waits while Raid Omen is counting down. The raid starts when its 600 ticks run out, and a
+	 * Bad Omen handed back before then is converted again, which puts it back to 600: renewed
+	 * every 100 ticks, a player who stayed in the village was never raided.
+	 */
+	@Override
+	public void grant(ServerPlayer player) {
+		if (!player.hasEffect(MobEffects.RAID_OMEN)) {
+			super.grant(player);
+		}
 	}
 }

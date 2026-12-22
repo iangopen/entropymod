@@ -44,9 +44,9 @@ still checked at 40-60 by name.
 | Registered effects | **114** (56 GOOD, 58 BAD). Tier 1 at 0-25: 17+17. Tier 2 at 25-60: 17+21. **Tier 3 at 61-100: 19+18. Tier 4 at 81-100: 3+2** | `register("id", ...)` calls in `EffectRegistry.java`; 114 matching `register` lines in `EffectBehaviors.java` |
 | Behavior classes with an `ID` | 115 | `OreSenseBehavior` (`ore_sense`) exists but is not registered (renderer blocked) |
 | ...of the 42 new ones, by shape | 23 attribute, 7 hook (6 multiplier terms + Sunburn), 12 status effect, **0 mixin** | `Tier3Checks` asserts each is one of the known shapes |
-| Mixin classes | **47** (38 common, 9 client) -- unchanged, Tier 3 added none | `grep -rl '^\s*@Mixin(' src` |
-| Mixin config entries | **47** (38 + 9) | the two mixin configs; names match the classes 1:1 |
-| Mixin firing probes | **49** points on 46 classes | `MixinProbe`; three classes carry two handlers. `LlamaStrengthAccessor` (an `@Invoker`, no body) is the one without |
+| Mixin classes | **48** (39 common, 9 client). Tier 3 added none; Venom's healing fix added one | `grep -rl '^\s*@Mixin(' src` |
+| Mixin config entries | **48** (39 + 9) | the two mixin configs; names match the classes 1:1 |
+| Mixin firing probes | **50** points on 47 classes | `MixinProbe`; three classes carry two handlers. `LlamaStrengthAccessor` (an `@Invoker`, no body) is the one without |
 | Network payloads | **10** (6 S2C, 4 C2S) -- unchanged | `PayloadTypeRegistry` calls in `EntropyMod.java` |
 | Persisted keys | 15 top-level in `EntropyManager.CODEC` -- unchanged; Tier 3 added no run state | `SavedData` `entropymod:entropy_run` |
 | Per-tick effect services | **10**: the eight from before plus `StatusEffectService` and `SunburnService` | the `END_SERVER_TICK` block in `EntropyMod.java` |
@@ -58,7 +58,8 @@ still checked at 40-60 by name.
   "In-game tested", is edited by hand, and regenerating keeps it. The coverage tables at its top show the
   gaps by phase, entropy band and category. **The harness fails if the file is stale**, so commit the regenerated
   file with the effect. That check reads git history, so it needs a full clone.
-- **`docs/PLAYTEST.md`** has a concrete in-game check for each untested effect, and the suspected bugs found while writing it.
+- **`docs/PLAYTEST.md`** has a concrete in-game check for each untested effect.
+- **The guide's six findings are settled** (`PlaytestFindingChecks`): three fixed, the rest are options for Ian in its Findings section.
 - **CI** (`.github/workflows/ci.yml`) runs `build` and `harness` on every push and pull request. **It does not
   replace in-game testing**: it never launches Minecraft, so green says nothing about mixins firing or effects
   working in play.

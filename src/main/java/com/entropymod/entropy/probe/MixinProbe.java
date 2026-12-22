@@ -55,6 +55,7 @@ public enum MixinProbe {
 	BLOCK_ITEM_PLACEMENT__PLACE_GOLD_INSTEAD("BlockItemPlacementMixin", "entropymod$placeGoldInstead", Side.COMMON),
 	ENTITY_STEP_SOUND("EntityStepSoundMixin", "entropymod$louderFootsteps", Side.COMMON),
 	ENTROPY_MOD("EntropyModMixin", "init", Side.COMMON),
+	FOOD_DATA_NATURAL_HEALING("FoodDataNaturalHealingMixin", "entropymod$venomBlocksHealing", Side.COMMON),
 	FOOD_DATA_OWNER("FoodDataOwnerMixin", "entropymod$setOwner", Side.COMMON),
 	FOOD_DATA_RESTORE__GLUTTON_NUTRITION("FoodDataRestoreMixin", "entropymod$gluttonNutrition", Side.COMMON),
 	FOOD_DATA_RESTORE__GLUTTON_SATURATION("FoodDataRestoreMixin", "entropymod$gluttonSaturation", Side.COMMON),

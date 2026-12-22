@@ -6066,7 +6066,8 @@ sprinting 3.37 stays over it. That is what keeps it `counterplay = true`.
   the entity has Fire Resistance, and that check is below `ServerPlayer.hurtServer`, where Flamboyant amplifies.
 - **A zero on a hook wins.** Bottomless Stomach (x0) overrides Starving (x3); Forgetful (x0) overrides Prodigy.
 - **Bottomless Stomach is narrower than "never hungry".** Natural regeneration spends food through
-  `FoodData.addExhaustion` directly, which `PlayerExhaustionMixin` does not see.
+  `FoodData.addExhaustion` directly, which `PlayerExhaustionMixin` does not see. The Hunger effect *is* stopped: it
+  spends food through `Player.causeFoodExhaustion`.
 - **Mountain Goat answers every jump curse**, because none of them touches `STEP_HEIGHT`.
 
 #### `StatusEffectBehavior`: 600 ticks, renewed every 100
@@ -6109,6 +6110,29 @@ The client agrees because `ServerEntity.sendDirtyEntityData` sends the player th
 
 `HealthRestoreChecks` drives this on a real `ServerPlayer` allocated without its constructor, which is reusable for
 anything needing real attributes and `setHealth` but no level. It does not prove Fabric fires the hooks.
+
+#### The six playtest findings (2026-12-22): `PlaytestFindingChecks`
+All six suspicions were confirmed by running vanilla on a real `ServerPlayer` in a stub `ServerLevel`: real `tickEffects`,
+`FoodData.tick`, `StatusEffectService` and `EffectHooks`. That stub world is reusable for anything about status effects,
+health, food or XP. Options for the undecided ones are in `docs/PLAYTEST.md`, "Findings".
+
+- **Marked: a renewed effect can feed a second one's timer.** Bad Omen converts into a 600-tick Raid Omen, and
+  `MobEffectInstance.update` raises an equal-amplifier effect back to the longer duration. Renewing every 100 ticks held
+  Raid Omen at 501-600 forever. `MarkedBehavior.grant` now waits while Raid Omen is present. Any future renewed effect
+  that *turns into* something needs the same question asked. A running raid still absorbs further omens, up to level 5.
+- **Venom cannot kill: `EffectHooks.survivableVenom`.** Vanilla poison is safe only because its hit is 1.0 and it checks
+  for more than 1.0 health first, so any damage multiplier above 1 breaks it. The scaled hit is cut to what leaves 1 HP, never
+  below vanilla's own 1.0. Poison has no damage type of its own: it is recognised as `MAGIC`, exactly 1.0, with
+  `POISON` active and Venom held.
+- **Venom never lets you heal: `FoodDataNaturalHealingMixin`.** Natural healing with saturation is 1 HP per 10 ticks, not
+  80, and beats Poison I. The redirect answers "not hurt" at the two `isHurt` calls in `FoodData.tick`, so no food is
+  spent either. Only natural healing is blocked: Second Wind slowing it is stated intent, and potions still work.
+- **Spears carry `ATTACK_RANGE` (2 to 4.5), and `getAttackRangeWith` returns it instead of `ENTITY_INTERACTION_RANGE`.** Any
+  entity-reach effect misses them. Unchanged, for Ian to decide.
+- **Prodigy triples your own death orbs** (`min(7 x level, 100)` dropped), a net gain up to level 14. Unchanged.
+- **Checking a mixin applies without playing:** `runServer` with `JAVA_TOOL_OPTIONS=-Dmixin.debug.export=true` and no accepted
+  EULA exits by itself and leaves the transformed classes in `run/.mixin.out`. Only classes loaded by then appear.
+  Both handlers above were seen in place that way. That is "applied", not "fired".
 
 #### Tier 4 and Debt Collector
 `extremeTier(BAD)` is now Last Thread and Venom. Both are `counterplay = false`; the harness check that every such
