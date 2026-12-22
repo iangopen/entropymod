@@ -7,9 +7,9 @@ Every few minutes (3 by default) the game stops and you choose **one of three ra
 run, and every pick raises **Entropy**. The higher it gets, the stronger the Blessings and the nastier the Curses.
 Beat the Ender Dragon before Entropy reaches the cap (100 by default).
 
-> **Status: playable, not fully play-tested.** The mod has **114 effects** (56 Blessings, 58 Curses). The 42 newest,
-> which cover Entropy 61 to 100, pass the automated checks but **have not been confirmed in play yet**. No release has
-> been published so far.
+> **Status: playable, not fully play-tested.** The newest effects pass the automated checks but **have not been
+> confirmed in play yet**. [`docs/EFFECTS.md`](docs/EFFECTS.md) has the current list and what has been tested. No release
+> has been published so far.
 
 <!--
   GAMEPLAY CLIP SLOT
@@ -26,7 +26,7 @@ A few examples:
 - **Curses:** Earthquake (the ground pins you in place and blinds you), Unstable (primed TNT at your feet every 30
   seconds), Reverse Midas (every block you place turns to gold), Nightmares (beds explode).
 
-**[See all 114 effects](docs/EFFECTS.md)**, with the Entropy range where each one can appear.
+**[See all the effects](docs/EFFECTS.md)**, with the Entropy range where each one can appear.
 
 ## Requirements
 
@@ -100,8 +100,8 @@ The harness never launches Minecraft, so passing it doesn't show that an effect 
 
 ## Known gaps
 
-- The Blessing pool is only two effects deep between Entropy 51 and 60. Late in a run you can be offered effects you
-  already have.
+- Some Entropy ranges have few effects to draw from, so late in a run you can be offered effects you already have. The
+  coverage tables in [`docs/EFFECTS.md`](docs/EFFECTS.md) show where.
 - The pick interval and the Entropy cap can't be changed in the game yet.
 - Pick history only prints to chat. There is no screen for it during a run.
 
