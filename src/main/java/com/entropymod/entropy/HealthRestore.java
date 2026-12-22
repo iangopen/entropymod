@@ -39,6 +39,17 @@ public final class HealthRestore {
 	public static final float NONE = Float.NaN;
 
 	/**
+	 * What a respawned player had before the new entity clamped it.
+	 *
+	 * @param alive     Fabric's {@code AFTER_RESPAWN} flag: true for the End exit, which keeps health;
+	 *                  false for a death, which vanilla refills
+	 * @param oldHealth the replaced entity's health
+	 */
+	public static float afterRespawn(boolean alive, float oldHealth) {
+		return alive ? oldHealth : FULL;
+	}
+
+	/**
 	 * The health to set after re-application.
 	 *
 	 * <p><b>It only ever raises, and never past the max.</b> Raising is the whole fix;
@@ -56,6 +67,6 @@ public final class HealthRestore {
 		if (!(target > current)) {
 			return current;
 		}
-		return current;
+		return Math.max(current, Math.min(target, max));
 	}
 }

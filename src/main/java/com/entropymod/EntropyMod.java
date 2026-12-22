@@ -4,6 +4,7 @@ import com.entropymod.command.EntropyCommands;
 import com.entropymod.entropy.EffectBehaviors;
 import com.entropymod.entropy.EntropyAttributes;
 import com.entropymod.entropy.EntropyManager;
+import com.entropymod.entropy.HealthRestore;
 import com.entropymod.entropy.end.RunEndDetector;
 import com.entropymod.entropy.loot.GraveRobberDrops;
 import com.entropymod.entropy.growth.BlightTouchedTrample;
@@ -174,15 +175,16 @@ public class EntropyMod implements ModInitializer {
 		// while applying perfectly. Fabric fires this from both. See RunEndDetector.
 		ServerLivingEntityEvents.AFTER_DEATH.register(RunEndDetector::onDeath);
 
-		ServerPlayerEvents.JOIN.register(EntropyMod::reapplyTo);
+		ServerPlayerEvents.JOIN.register(player -> reapplyTo(player, savedHealth(player)));
 
-		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> reapplyTo(newPlayer));
+		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
+				reapplyTo(newPlayer, HealthRestore.afterRespawn(alive, oldPlayer.getHealth())));
 
 		// Returning from the End goes through PlayerList.respawn too, but an
 		// ordinary portal does not -- it moves the same entity between levels. This
 		// covers that path so a trip to the Nether can't quietly drop everything.
 		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register(
-				(player, origin, destination) -> reapplyTo(player));
+				(player, origin, destination) -> reapplyTo(player, HealthRestore.NONE));
 
 		// Every server tick, let the EntropyManager check whether it's time
 		// for the next pick. This is the heartbeat of the whole mod.
@@ -253,14 +255,21 @@ public class EntropyMod implements ModInitializer {
 				EntropyManager.DEFAULT_ENTROPY_CAP);
 	}
 
-	/** Re-establishes every acquired effect on one player. See the registrations above. */
-	private static void reapplyTo(ServerPlayer player) {
+	/**
+	 * Re-establishes every acquired effect on one player. See the registrations above.
+	 *
+	 * @param healthBefore what the player had before a new entity clamped it to the base max -- see
+	 *                     {@link HealthRestore}, and its {@code NONE} when the entity is the same one
+	 */
+	private static void reapplyTo(ServerPlayer player, float healthBefore) {
 		MinecraftServer server = player.level().getServer();
 		if (server == null) {
 			return;
 		}
 		EntropyManager manager = EntropyManager.get(server);
 		manager.reapplyAll(server, player);
+		// After, never before: setHealth clamps to the max of the moment.
+		restoreHealth(player, healthBefore);
 		// Companions are the one acquired thing reapplyAll CANNOT restore: their
 		// apply() is gated on isFreshPick() by design (re-running it would be four
 		// more golems), so re-application is a no-op for them and something else has
@@ -277,6 +286,18 @@ public class EntropyMod implements ModInitializer {
 		// capture keybinds if the server holds none for this player yet. See
 		// RunSyncPayload.
 		manager.syncRunTo(player);
+	}
+
+	/** The restore step of the re-apply hooks. Public so the harness can drive the real one. */
+	public static void restoreHealth(ServerPlayer player, float healthBefore) {
+		player.setHealth(HealthRestore.restored(player.getHealth(), player.getMaxHealth(), healthBefore));
+	}
+
+	/** The Health in the player's save, which the load itself clamped. A first-ever join has none. */
+	private static float savedHealth(ServerPlayer player) {
+		return player.level().getServer().getPlayerList().loadPlayerData(player.nameAndId())
+				.map(tag -> tag.getFloatOr("Health", HealthRestore.NONE))
+				.orElse(HealthRestore.NONE);
 	}
 
 	public static Identifier id(String path) {
