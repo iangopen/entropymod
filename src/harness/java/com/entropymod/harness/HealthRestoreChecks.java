@@ -154,16 +154,24 @@ final class HealthRestoreChecks {
 	}
 
 	/** A player entity as vanilla has it before any re-apply hook: base attributes, no modifiers. */
-	private static ServerPlayer newPlayer() throws Exception {
-		Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-		unsafeField.setAccessible(true);
-		ServerPlayer player = (ServerPlayer) ((sun.misc.Unsafe) unsafeField.get(null))
-				.allocateInstance(ServerPlayer.class);
+	static ServerPlayer newPlayer() throws Exception {
+		return newPlayer(ServerPlayer.class);
+	}
+
+	static <T extends ServerPlayer> T newPlayer(Class<T> type) throws Exception {
+		T player = allocate(type);
 		set(LivingEntity.class, player, "attributes",
 				new AttributeMap(DefaultAttributes.getSupplier(EntityType.PLAYER)));
 		set(Player.class, player, "gameProfile", new GameProfile(new UUID(0, 1), "harness"));
 		set(Entity.class, player, "entityData", entityData(player));
 		return player;
+	}
+
+	/** An instance whose constructor never ran: every field is null or zero until set. */
+	static <T> T allocate(Class<T> type) throws Exception {
+		Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+		unsafeField.setAccessible(true);
+		return type.cast(((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(type));
 	}
 
 	@SuppressWarnings("unchecked")
@@ -187,7 +195,7 @@ final class HealthRestoreChecks {
 		return builder.build();
 	}
 
-	private static void set(Class<?> owner, Object target, String name, Object value) throws Exception {
+	static void set(Class<?> owner, Object target, String name, Object value) throws Exception {
 		Field field = owner.getDeclaredField(name);
 		field.setAccessible(true);
 		field.set(target, value);
