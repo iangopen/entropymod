@@ -55,7 +55,9 @@ still checked at 40-60 by name.
 ### Effect inventory and CI
 - **`docs/EFFECTS.md`** lists every registered effect and is the playtest checklist. It is generated from
   `EffectRegistry`: run `./gradlew effectsDoc` after adding or changing an effect. Only the last column,
-  "In-game tested", is edited by hand, and regenerating keeps it.
+  "In-game tested", is edited by hand, and regenerating keeps it. The coverage tables at its top show the
+  gaps by phase, entropy band and category. **The harness fails if the file is stale**, so commit the regenerated
+  file with the effect. That check reads git history, so it needs a full clone.
 - **CI** (`.github/workflows/ci.yml`) runs `build` and `harness` on every push and pull request. **It does not
   replace in-game testing**: it never launches Minecraft, so green says nothing about mixins firing or effects
   working in play.
