@@ -1,0 +1,28 @@
+name: CI
+
+# Compiles the mod and runs the headless harness on every push and pull request.
+#
+# This does NOT replace in-game testing. Nothing here launches Minecraft: a green run does not
+# show that a mixin injects or fires, or that an effect works or feels right. That needs a real
+# play session; docs/EFFECTS.md is the checklist for it.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - run: ./gradlew build --console=plain
+      # Headless checks only; see the note at the top.
+      - run: ./gradlew harness --console=plain
