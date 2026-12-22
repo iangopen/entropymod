@@ -12,6 +12,7 @@ classes/
 run/
 logs/
 *.log
+*.log.gz
 crash-reports/
 
 # World saves, wherever they end up (runServer writes world/ under run/;
