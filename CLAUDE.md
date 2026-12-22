@@ -61,6 +61,8 @@ still checked at 40-60 by name.
 - **CI** (`.github/workflows/ci.yml`) runs `build` and `harness` on every push and pull request. **It does not
   replace in-game testing**: it never launches Minecraft, so green says nothing about mixins firing or effects
   working in play.
+- **Releases** (`.github/workflows/release.yml`): pushing a tag `v<mod_version>` builds, runs the harness and creates a
+  **draft** release with the jar; Ian publishes it. A manual run only uploads the jar as an artifact.
 
 ### What is verified, and what is waiting on the play-test
 **Verified headlessly, on this branch:**

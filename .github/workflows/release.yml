@@ -1,0 +1,61 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds and checks the mod, then creates a DRAFT release with the jar
+# attached. Nothing is public until someone presses Publish on the draft.
+#
+# Running it by hand (workflow_dispatch) builds and checks the same jar and uploads it as a workflow
+# artifact. It never creates a release.
+#
+# A green run does not replace in-game testing: nothing here launches Minecraft.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the harness reads effect history from git
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - name: Read the mod version, and refuse a tag that doesn't match it
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match mod_version=$version in gradle.properties"
+            exit 1
+          fi
+          echo "JAR=build/libs/entropymod-$version.jar" >> "$GITHUB_ENV"
+      - run: ./gradlew build --console=plain
+      - run: ./gradlew harness --console=plain
+      # Named exactly, so the -sources jar next to it is never picked up.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: entropymod-jar
+          path: ${{ env.JAR }}
+          if-no-files-found: error
+
+  draft-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: entropymod-jar
+      - run: gh release create "$GITHUB_REF_NAME" entropymod-*.jar --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
