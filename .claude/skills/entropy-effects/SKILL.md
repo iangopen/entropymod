@@ -6089,6 +6089,27 @@ function: `MONSTERS_BURN` environment attribute and `isBrightOutside`, `canSeeSk
 or powder snow, nothing in the head slot. Two differences from a zombie, both in the player's favour: no
 brightness roll, and the helmet is not worn down. Exactly 1 of the 32 input rows ignites.
 
+#### Titan Hide's filled hearts, and every other `MAX_HEALTH` effect's (`HealthRestore`)
+**The max always came back; the current health did not.** Titan Hide differs from Thick Hide only in its amount: same
+base class, `ADD_VALUE`, transient, same `reapplyAll` hooks. A new `ServerPlayer` has no transient modifiers until a
+hook runs, and vanilla sets its health *before* that, through `setHealth`, which clamps to `getMaxHealth()`:
+
+| path | vanilla sets health at | our hook | Titan Hide before | after |
+|---|---|---|---|---|
+| death | `restoreFrom` 146-151, `setHealth(getMaxHealth())` | `AFTER_RESPAWN`, tail of `respawn` | 20/40 | 40/40 |
+| End exit | `restoreFrom` 67-72, `setHealth(old.getHealth())` | same | 20/40 | as it was |
+| login | `readAdditionalSaveData` 150-162 | `JOIN`, return of `placeNewPlayer` | 20/40 | as saved |
+| portal | never: same entity | `AFTER_PLAYER_CHANGE_LEVEL` | unaffected | unaffected |
+
+Thick Hide always had it too, at 20/24: two hearts that regenerate before anyone looks. Giant Size was 20/40.
+**The fix is one step in the shared hook, after `reapplyAll`,** so it covers every `MAX_HEALTH` effect. It only raises,
+never past the max, and a wounded player logs back in exactly as wounded. The login value is re-read with
+`PlayerList.loadPlayerData`, the call vanilla's `PrepareSpawnTask` makes: the save was never wrong, only the read clamps.
+The client agrees because `ServerEntity.sendDirtyEntityData` sends the player their own health and max.
+
+`HealthRestoreChecks` drives this on a real `ServerPlayer` allocated without its constructor, which is reusable for
+anything needing real attributes and `setHealth` but no level. It does not prove Fabric fires the hooks.
+
 #### Tier 4 and Debt Collector
 `extremeTier(BAD)` is now Last Thread and Venom. Both are `counterplay = false`; the harness check that every such
 effect sat at 40-60 now asserts the invariant behind it (none below 40). Debt Collector, offered at 40-60, can

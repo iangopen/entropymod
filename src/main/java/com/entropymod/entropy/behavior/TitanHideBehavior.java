@@ -13,6 +13,11 @@ import java.util.List;
  * Brittle Bones and Glass Cannon Pact, so the four sum and no modifier can clobber another --
  * each carries its own Identifier. Raising the ceiling does not heal: the player fills the new
  * hearts by regenerating, exactly as with Health Boost.
+ *
+ * <p>Once filled they stay filled across a relog, a death respawn (full, as vanilla respawns) and
+ * the End exit. That is not done here: a new player entity's health is clamped to the base 20
+ * before any transient modifier exists, for every MAX_HEALTH effect alike, so the re-apply hooks
+ * restore it -- see {@code HealthRestore}.
  */
 public final class TitanHideBehavior extends AttributeEffectBehavior {
 

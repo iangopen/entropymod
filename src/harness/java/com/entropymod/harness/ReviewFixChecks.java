@@ -8,6 +8,8 @@ import com.entropymod.entropy.EffectCategory;
 import com.entropymod.entropy.AttributeEffectBehavior;
 import com.entropymod.entropy.EffectBehaviors;
 import com.entropymod.entropy.EffectHooks;
+import com.entropymod.entropy.HealthRestore;
+import com.entropymod.entropy.behavior.TitanHideBehavior;
 import com.entropymod.entropy.behavior.EarthquakeBehavior;
 import com.entropymod.entropy.behavior.FragileBehavior;
 import com.entropymod.entropy.behavior.LastThreadBehavior;
@@ -55,6 +57,7 @@ final class ReviewFixChecks {
 		metaEffectsStayArmed();
 		sunburnRespawnGrace();
 		tremorCannotKill();
+		titanHideHealthRestore();
 	}
 
 	// =====================================================================
@@ -317,5 +320,62 @@ final class ReviewFixChecks {
 		check(classReferences(EffectHooks.class, "PaperSkinBehavior")
 						&& classReferences(EffectHooks.class, "FragileBehavior"),
 				"...and damageTakenMultiplier is the hook that holds both factors");
+	}
+
+	// =====================================================================
+	// F6: Titan Hide's hearts after a relog or respawn.
+	// =====================================================================
+
+	private static void titanHideHealthRestore() {
+		section("Review F6: Titan Hide's filled hearts survive relog, death respawn and End exit");
+
+		float base = (float) playerValueWith(Attributes.MAX_HEALTH);
+		float titan = (float) playerValueWith(Attributes.MAX_HEALTH, TitanHideBehavior.ID);
+		check(base == 20f && titan == 40f,
+				"Titan Hide raises max health 20 -> 40 on a real player AttributeInstance (" + base + " -> " + titan + ")");
+
+		// Vanilla's own clamp, as javap shows it: Health is set at readAdditionalSaveData
+		// 150-162 through setHealth, against the max of that moment -- base, because the
+		// transient modifier is not back until the JOIN hook.
+		float saved = 40f;
+		float loaded = Math.min(saved, base);
+		check(loaded == 20f, "the bug: a 40/40 player is loaded at " + loaded + " before the JOIN hook runs");
+		check(HealthRestore.restored(loaded, titan, saved) == 40f,
+				"relog: after re-application the saved 40 is restored -> 40/40, not 20/40");
+		check(HealthRestore.restored(20f, titan, 31.5f) == 31.5f,
+				"relog wounded above the base: saved 31.5 comes back as 31.5");
+		check(HealthRestore.restored(15f, titan, 15f) == 15f,
+				"relog wounded below the base: nothing was clamped and nothing changes -- relogging never heals");
+
+		check(HealthRestore.restored(base, titan, HealthRestore.FULL) == 40f,
+				"death respawn: vanilla's 'respawn at full' (restoreFrom sets getMaxHealth() = 20) now "
+						+ "means the real full, 40/40");
+		check(HealthRestore.restored(base, titan, 37f) == 37f,
+				"End exit (restoreFrom keeps health, clamped to 20): the old entity's 37 is restored");
+		check(HealthRestore.restored(33f, titan, HealthRestore.NONE) == 33f,
+				"dimension change: the same entity kept its modifiers, so health is left alone");
+
+		check(HealthRestore.restored(2f, 2f, 40f) == 2f,
+				"never past the max: under Last Thread a saved 40 restores to its 2.0 ceiling");
+		check(HealthRestore.restored(2f, 2f, HealthRestore.FULL) == 2f,
+				"...and a death respawn under Last Thread is still 2.0");
+		check(HealthRestore.restored(18f, titan, 0f) == 18f,
+				"never lowers: a saved 0 (logged out dead) changes nothing");
+		check(HealthRestore.restored(18f, titan, 10f) == 18f,
+				"...nor does any target below current health");
+
+		Class<?> mod = loadWithoutInit("com.entropymod.EntropyMod");
+		check(mod != null && classReferences(mod, "loadPlayerData") && classReferences(mod, "restored")
+						&& classReferences(mod, "nameAndId"),
+				"EntropyMod re-reads the saved Health via PlayerList.loadPlayerData(nameAndId) and applies "
+						+ "HealthRestore.restored after reapplyAll");
+	}
+
+	private static Class<?> loadWithoutInit(String name) {
+		try {
+			return Class.forName(name, false, ReviewFixChecks.class.getClassLoader());
+		} catch (ClassNotFoundException e) {
+			return null;
+		}
 	}
 }

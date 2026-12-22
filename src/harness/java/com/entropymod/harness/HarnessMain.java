@@ -205,6 +205,7 @@ public final class HarnessMain {
 		runEndPayloadRoundTrip();
 		Tier3Checks.run();
 		ReviewFixChecks.run();
+		HealthRestoreChecks.run();
 		EffectsDoc.checks();
 		System.exit(Checks.summary());
 	}
