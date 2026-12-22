@@ -8,8 +8,8 @@
 		"Ian"
 	],
 	"contact": {
-		"homepage": "",
-		"sources": ""
+		"homepage": "https://github.com/iangopen/entropymod",
+		"sources": "https://github.com/iangopen/entropymod"
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/entropymod/icon.png",
