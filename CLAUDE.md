@@ -273,6 +273,8 @@ making the save file a second source of truth that could disagree with
 removed. Transient means the acquired set is the **only** truth and attributes
 are derived state, rebuilt from it every time. The cost is that re-application
 is mandatory; that is a good trade for an invariant that cannot drift.
+**A new entity's health is clamped to the base max before these hooks run**, so the shared hook also restores it after
+`reapplyAll` (`HealthRestore`). Don't restore health per effect; see `entropy-effects`, "Titan Hide's filled hearts".
 
 ### No-repeat — BUILT, and distinct from anti-stacking
 These are two different rules and are easy to confuse. They are applied in
