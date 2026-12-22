@@ -52,6 +52,14 @@ still checked at 40-60 by name.
 | Per-tick effect services | **10**: the eight from before plus `StatusEffectService` and `SunburnService` | the `END_SERVER_TICK` block in `EntropyMod.java` |
 | Re-application hooks | 3 -- unchanged | `EntropyMod.java` |
 
+### Effect inventory and CI
+- **`docs/EFFECTS.md`** lists every registered effect and is the playtest checklist. It is generated from
+  `EffectRegistry`: run `./gradlew effectsDoc` after adding or changing an effect. Only the last column,
+  "In-game tested", is edited by hand, and regenerating keeps it.
+- **CI** (`.github/workflows/ci.yml`) runs `build` and `harness` on every push and pull request. **It does not
+  replace in-game testing**: it never launches Minecraft, so green says nothing about mixins firing or effects
+  working in play.
+
 ### What is verified, and what is waiting on the play-test
 **Verified headlessly, on this branch:**
 - **The stall at 61 is gone.** `Tier3Checks.walkEveryLevel` walks entropy 0 to 99 and asserts both phases have a
