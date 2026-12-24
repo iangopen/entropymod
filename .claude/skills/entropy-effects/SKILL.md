@@ -995,7 +995,7 @@ when it was asked.
 
 #### Become Hardcore — INVESTIGATED, NOT BUILT. Verdict: buildable as specified
 > **Superseded as the implementation approach** — see "Run Lifecycle: FULLY BUILT"
-> in the `entropy-design` skill, and the run-lifecycle section of CLAUDE.md. The
+> in the `entropy-design` skill, and its closing architecture section. The
 > findings here remain accurate and are kept as reference; the effect will use a
 > mod-tracked flag instead.
 >

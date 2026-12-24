@@ -100,3 +100,21 @@ reaches `main` would lose nothing. That hasn't been done; it's the owner's call.
 - PR #1 was auto-closed by GitHub on the base force-push, and a closing comment was added. Dependabot alerts were
   turned on. Secret scanning and push protection were already on.
 - Committed `.claude/skills/entropy-mappings/SKILL.md` (scanned clean), restored from the backup.
+
+## Restoring the pre-rewrite history
+
+*(Moved here from the root `CLAUDE.md`.)*
+
+### Restoring the old history (only if something was lost)
+The pre-rewrite history (all 31 branches, original SHAs) is in
+`C:\devwork\backups\entropymod-2026-10-25\entropymod-all.bundle`, SHA-256 `688213ae…f2e3`. A copy is on Google
+Drive. The backup's `README.md` has the full restore steps. In short:
+```powershell
+git bundle verify C:\devwork\backups\entropymod-2026-10-25\entropymod-all.bundle   # run inside any repo
+git -c core.longpaths=true clone C:\devwork\backups\entropymod-2026-10-25\entropymod-all.bundle C:\devwork\entropymod-restored
+```
+Untracked work from before the rewrite (world saves, logs) is in that folder's `uncommitted\`. The command that
+puts GitHub back to its pre-rewrite state is in `C:\devwork\portfolio-audit\ENTROPY-PUSH-PLAN.md` §5, run from
+`C:\devwork\entropymod-rollback.git`.
+
+---

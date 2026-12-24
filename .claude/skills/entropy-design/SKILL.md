@@ -188,6 +188,25 @@ Two things to know before changing it:
   `y` down when `player.getActiveEffects()` is non-empty is the obvious fix;
   it was left alone because the top-right position was specified.
 
+### Config (interval length, entropy cap) — fields exist, no player-facing surface
+`EntropyManager.setIntervalTicks()` / `setEntropyCap()` exist and work, but
+there's no world-creation config screen, no GameRule, no command, and no
+config file wiring any of them up. Right now the only way to change these is
+to edit code and rebuild. See Open Question 5.
+
+### Counts, from source (re-count with these, don't restate from memory)
+| What | Count | Source |
+|---|---|---|
+| Registered effects | **114** (56 GOOD, 58 BAD). Tier 1 at 0-25: 17+17. Tier 2 at 25-60: 17+21. **Tier 3 at 61-100: 19+18. Tier 4 at 81-100: 3+2** | `register("id", ...)` calls in `EffectRegistry.java`; 114 matching `register` lines in `EffectBehaviors.java` |
+| Behavior classes with an `ID` | 115 | `OreSenseBehavior` (`ore_sense`) exists but is not registered (renderer blocked) |
+| ...of the 42 new ones, by shape | 23 attribute, 7 hook (6 multiplier terms + Sunburn), 12 status effect, **0 mixin** | `Tier3Checks` asserts each is one of the known shapes |
+| Mixin classes | **48** (39 common, 9 client). Tier 3 added none; Venom's healing fix added one | `grep -rl '^\s*@Mixin(' src` |
+| Mixin config entries | **48** (39 + 9) | the two mixin configs; names match the classes 1:1 |
+| Mixin firing probes | **50** points on 47 classes | `MixinProbe`; three classes carry two handlers. `LlamaStrengthAccessor` (an `@Invoker`, no body) is the one without |
+| Network payloads | **10** (6 S2C, 4 C2S) -- unchanged | `PayloadTypeRegistry` calls in `EntropyMod.java` |
+| Persisted keys | 15 top-level in `EntropyManager.CODEC` -- unchanged; Tier 3 added no run state | `SavedData` `entropymod:entropy_run` |
+| Per-tick effect services | **10**: the eight from before plus `StatusEffectService` and `SunburnService` | the `END_SERVER_TICK` block in `EntropyMod.java` |
+| Re-application hooks | 3 -- unchanged | `EntropyMod.java` |
 
 ---
 
@@ -247,7 +266,8 @@ reach a state a real interval firing could not.
 **`gameOver` is GONE.** It was the older entropy-cap stop, carried alongside
 this enum for several sessions as a second, unreconciled notion of "the run is
 over". `RunState.ENDED` replaced it. The persisted `game_over` key is still
-*read* once to migrate old saves and is never written true — see CLAUDE.md, and
+*read* once to migrate old saves and is never written true — see
+"Run lifecycle and pick history: architecture" at the end of this file, and
 note that dropping the read entirely would revive every finished run as live.
 
 #### Loading a save written before run states existed
@@ -332,7 +352,8 @@ pick and pushes the end screen. Paths 1 and 2 call it today.
 first kill counts, read off `EnderDragonFight.hasPreviouslyKilledDragon()` — the
 flag vanilla itself uses to gate the dragon egg. The timing works because
 `die()` (and therefore the Fabric death event) fires ~200 ticks *before*
-`setDragonKilled` sets that flag. Full derivation in CLAUDE.md.
+`setDragonKilled` sets that flag. Full derivation in
+"Run lifecycle and pick history: architecture" at the end of this file.
 
 **Path 3 needs no architecture change**, and that is asserted rather than
 assumed: one `RunOutcome` constant plus one `endRun` call from the death listener
@@ -430,7 +451,7 @@ architecture above is actually built.
 
 `ServerLivingEntityEvents.AFTER_DEATH` + `instanceof EnderDragon` →
 `endRun(WIN_DRAGON)`, regardless of current entropy. See `RunEndDetector` and
-CLAUDE.md for the derivation; the three things worth carrying forward:
+"Run lifecycle and pick history: architecture" at the end of this file for the derivation; the three things worth carrying forward:
 
 - **The Fabric event, not a mixin, and that is load-bearing.**
   `ServerPlayer.die` never calls `super.die`, so a hand-rolled
@@ -678,3 +699,147 @@ permanent effects) is in and is real, not stubs.
    goal-AI hook, and driving a data-driven vanilla enchantment directly. Read
    "The mixin cluster" above before starting: its target table, and the note that
    compiling proves nothing about a mixin, are the two things that will save the
+
+---
+
+## Run lifecycle and pick history: architecture
+
+*(Moved here from the root `CLAUDE.md` so it loads on demand.)*
+
+### Run lifecycle — FULLY BUILT, all three states and both end conditions
+`NOT_STARTED -> IN_PROGRESS -> ENDED`. The front half (the start gate, the modal
+panel, the keybind snapshot) shipped earlier; the `ENDED` half — the state, both
+reachable end conditions, the death counter and the end screen — is now built
+too. Per-piece status lives in the `entropy-design` skill.
+
+**`gameOver` is gone, and this is the reconciliation it needed.** For several
+sessions the project carried *two* unreconciled notions of "the run is over": a
+`gameOver` boolean set when entropy hit the cap (which predated run states), and
+a `RunState` enum that deliberately had no `ENDED` constant. There is now one.
+`RunState.ENDED` holds it, `RunOutcome` says which condition fired, and
+`EntropyManager.endRun(server, outcome)` is the **single entry point** every path
+goes through.
+
+- **`endRun` is idempotent, and that is correctness rather than tidiness.** Two
+  conditions can fire on the same tick — a dragon killed on the interval entropy
+  caps out. Whichever lands first stands; a win can never be overwritten by a
+  loss or the reverse.
+- **It voids any pending pick** (`waitingOnChoice` cleared, offer forgotten), so
+  the modal choice screen a player may be sitting on cannot be answered into a
+  finished run. The end screen replaces it client-side.
+- **The persisted `game_over` key is still READ, once, and never written true.**
+  That is the migration, and it is the one thing here that could silently break
+  an existing world: an old save can carry `game_over: true` with `run_state:
+  IN_PROGRESS`, so reading `run_state` alone would load every already-finished
+  run as live and immediately re-announce an ending the player already saw. The
+  legacy flag can *end* a run and never *start* one, and both directions are
+  asserted. Same rule as `second_chance_used`: the Java field is cosmetic, the
+  codec key is not.
+
+#### ENDED stops the LOOP, and deliberately nothing else
+This was recorded as "likely required, not yet decided" for every per-tick
+system. **Decided: the entropy loop only.** `EntropyManager.tick` is the sole
+per-tick system that consults the run state. The ten effect services —
+`GreenThumbGrowth`, `BlightTouchedTrample`, `SlashedPocketsSweep`,
+`DangerSenseGlow`, `UnstableSpawner`, `CreeperMagnetSpawner`, `CompanionService`,
+`EarthquakeService`, `StatusEffectService`, `SunburnService` — do **not**, and the harness asserts that absence per
+service so a later session has to meet the argument rather than quietly flip it.
+
+**Every one of them *could* gate cleanly** — each already calls
+`EntropyManager.get(server)`, so it is one line — which is what makes this a
+decision rather than a limitation. The argument against:
+
+> **Attribute effects and mixin/hook effects cannot be gated the same way at
+> all.** Modifiers are already on the player and nothing removes them on end;
+> every `EffectHooks` reader keys off `AcquiredEffects`. Gating only the
+> tick-driven subset would produce a run where Green Thumb has stopped growing
+> crops but Glutton still starves you and Nightmares still detonates beds — the
+> player's permanent effects half-working, with no rule they could infer.
+
+Making it consistent the other way means deactivating the whole acquired set on
+end, which contradicts both "effects are permanent" and the recorded decision
+that **the world stays fully playable after the run ends, with no lock**. So:
+the run stops, the effects you earned stay yours.
+
+#### The two end conditions
+| # | Trigger | Outcome | Hook |
+|---|---|---|---|
+| 1 | Entropy reaches the cap | `LOSS_ENTROPY_CAP` | `triggerPick`, before rolling |
+| 2 | First Ender Dragon kill | `WIN_DRAGON` | `ServerLivingEntityEvents.AFTER_DEATH` |
+| 3 | Death under Become Hardcore | *not built* | — |
+
+**Path 3 needs no architecture change.** It is one `RunOutcome` constant
+(`LOSS_HARDCORE_DEATH`, `win = false`) plus one `endRun` call from the death
+listener **that already exists** for the death counter. The constant is
+deliberately absent today, on the same rule that kept `ENDED` itself out until
+something could produce it, and the harness asserts both its absence *and* that
+every piece it will plug into is present.
+
+#### Dragon-death detection — Open Question 1, RESOLVED
+Read `RunEndDetector` before changing any of this.
+
+- **The hook is the Fabric event, not a mixin**, and that is load-bearing.
+  `ServerPlayer.die` is a complete reimplementation that **never calls
+  `super.die`** — there is not one `.die:(` reference anywhere in `ServerPlayer`.
+  A hand-rolled `LivingEntity.die` inject would therefore have counted **zero**
+  player deaths while applying perfectly (failure mode 1). Fabric already
+  absorbed this: `LivingEntityMixin` fires `AFTER_DEATH` from `LivingEntity.die`
+  and a *second* injection in `ServerPlayerMixin` fires it from
+  `ServerPlayer.die`. One event, two routes, exactly once each.
+- **"First kill only" is VANILLA'S record.** `EnderDragonFight
+  .hasPreviouslyKilledDragon()` is public, lives on a `SavedData`, and is what
+  vanilla itself uses to decide whether a dragon egg drops. Reached via
+  `ServerLevel.getDragonFight()`. **No parallel tracking.**
+- **The timing is the crux and it goes the right way.** `setDragonKilled` sets
+  that flag at its offset **79**; its caller is `EnderDragon.tickDeath` at offset
+  **409**, i.e. the end of the ~200-tick death animation — so `die()` and this
+  event fire ~200 ticks *earlier*, while the flag still holds its **pre-kill**
+  value. A re-fight of a resurrected dragon reads `true` and is declined.
+- **Known gap:** `EnderDragon` overrides `kill(ServerLevel)` to call `remove` and
+  `setDragonKilled` directly, bypassing `die()`. So **`/kill` on a dragon fires
+  nothing.** A dragon killed by damage always goes through `die`, so this is a
+  testing concern; `/entropyforcewin` covers it.
+
+#### The death counter
+One persisted int, all causes, incremented from the same `AFTER_DEATH` listener.
+**Not gated on the run state** — a death before Start or after the run ends is
+still a death this world saw — and **not frozen when the run ends**, because the
+run ending does not stop the world.
+
+#### The end screen
+`EndScreen`, pushed by `RunEndPayload` on the transition. Shows the outcome and
+**which condition fired**, final entropy against the run's configured cap, total
+picks, the full pick history, and the death count.
+
+- **Total picks is `history.size()`.** No new tracking, per the recorded
+  architecture — and a separate count could drift from the list it describes.
+- **Every value is server state the client cannot derive.** Entropy is only
+  synced when a pick opens, history only if asked for, and the death count never.
+  So the whole screen is fed from the payload.
+- **It is the one dismissible modal in this mod.** `ChoiceScreen` and
+  `StartScreen` are gates and refuse Escape; there is nothing to gate once the
+  run is over, and refusing Escape here *would be* the lock that was explicitly
+  decided against. Dismissing it closes it and does nothing else — no packet, no
+  state. It is shown once and has **no client-tick re-open guard**, unlike
+  `StartScreen`, for the same reason.
+
+### Pick history — BUILT
+`PickRecord` (pick number, phase, effect id/name/description, entropy at the
+time) appended in `onChoiceMade`, exposed via `EntropyManager.getHistory()`.
+
+- `entropyAtPick` is the value **before** that pick's +1 — i.e. the number the
+  player was looking at when they chose.
+- Name and description are stored as strings rather than an id reference on
+  purpose: history records what the player actually saw, so it must survive an
+  effect being retuned or deleted from the registry in a later version.
+- Fetched **on demand** via `HistoryRequestPayload` (C2S, zero bytes) →
+  `HistoryResponsePayload` (S2C, list), answered only to the player who asked.
+  Deliberately not ridden along on `OpenChoicePayload`, which every pick pays
+  for.
+- No screen or keybind yet. `/entropyhistory` requests it and the client prints
+  it to chat — interim path, replace with a real screen. It logged *only* until
+  the diagnostic session, which is why it looked broken in game; see "Debug
+  output has to reach the player".
+- `EffectPhase`'s wire codec now lives in `network/EntropyCodecs.java` since
+  two payloads need it. Sent by name, not ordinal, so reordering the enum
+  can't flip GOOD and BAD on the wire.
